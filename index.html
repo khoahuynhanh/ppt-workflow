@@ -387,6 +387,12 @@
       .sched-panel{margin-top:14px;border:1px solid var(--line2);background:var(--blue-softer);border-radius:12px;padding:14px}
       .auto-cal{margin-top:12px;border:1px solid var(--line2);background:var(--blue-softer);border-radius:12px;padding:12px}
       .sched-cal-title{font-weight:700;font-size:14.5px;margin-bottom:8px;color:var(--ink)}
+      .sched-cal-head{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+      .sched-cal-head .sched-cal-title{flex:1;margin-bottom:0}
+      .sched-nav{flex:none;width:30px;height:30px;border:1px solid var(--line2);background:var(--panel);color:var(--ink);
+        border-radius:8px;font-size:19px;font-weight:700;line-height:1;display:flex;align-items:center;justify-content:center;
+        cursor:pointer;transition:border-color .15s,color .15s}
+      .sched-nav:hover{border-color:var(--blue);color:var(--blue-dark)}
       .sched-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
       .sched-cal .dow{font-size:11px;font-weight:700;color:var(--ink2);text-align:center;padding:2px 0}
       .sched-cal .blank{visibility:hidden}
@@ -790,11 +796,11 @@
               <div class="lb">Thư mục Đích — nơi nhận file PPT xong<b id="autoFolderOut">Chưa chọn</b></div>
               <button type="button" class="auto-mini" id="btnAutoPickOut">Chọn</button>
             </div>
-            <div class="auto-fld">
-              <label for="autoMonth">Tháng cần làm</label>
-              <input class="auto-time" type="month" id="autoMonth" />
+            <div class="auto-row">
+              <div class="lb">Mục cần làm ngay<b id="autoFolderMonth">Chưa trỏ — chạy với thư mục Ảnh &amp; Nội dung đã chọn</b></div>
+              <button type="button" class="auto-mini" id="btnAutoPickMonthFolder">Chọn</button>
+              <button type="button" class="auto-mini hidden" id="btnAutoClearMonthFolder">Bỏ trỏ</button>
             </div>
-            <p class="auto-note">Khi chạy, app chỉ lấy nội dung + ảnh trong thư mục con đúng tháng + năm này (T12 · Tháng 12 · 12/2026 · 2026-12); không tìm thấy thì dừng và báo, không lấy hình tháng khác thay thế.</p>
             <p class="auto-note">Thư mục Ảnh / Mẫu chọn ở khối quét bên dưới (nguồn “Từ Google Drive”) — chọn 1 lần, app lưu cố định. Thư mục Nội dung và thư mục Đích chọn ngay tại đây bằng Google Picker.</p>
           </div>
           <div class="auto-box tight area-api">
@@ -862,7 +868,11 @@
               </select>
             </div>
             <div class="auto-cal" id="autoCalWrap">
-              <div class="sched-cal-title" id="autoCalTitle"></div>
+              <div class="sched-cal-head">
+                <button type="button" class="sched-nav" id="autoCalPrev" aria-label="Tháng trước" title="Tháng trước">‹</button>
+                <div class="sched-cal-title" id="autoCalTitle"></div>
+                <button type="button" class="sched-nav" id="autoCalNext" aria-label="Tháng sau" title="Tháng sau">›</button>
+              </div>
               <div class="sched-cal" id="autoCal"></div>
               <div class="sched-quick" id="autoCalQuick">
                 <button type="button" data-d="last">Ngày cuối tháng</button>
@@ -5153,7 +5163,7 @@
          rồi đưa vào đúng luồng quét hiện tại (scanFolder /
          scanPptFolder) — không đổi gì ở khâu chấm điểm / chống
          trùng / phân loại phong cách. */
-      async function gdScanDriveFolder(area, folder, monthTarget){
+      async function gdScanDriveFolder(area, folder){
         var cfg = gdAreaCfg(area);
         var prog = $(cfg.prog), fill = $(cfg.fill), ptxt = $(cfg.ptxt);
         gdSetAreaBusy(area, true);
@@ -5166,15 +5176,6 @@
           var picked = data.files.filter(function(f){
             return area === "img" ? gdIsImageFile(f) : gdIsPptxFile(f);
           });
-          if(monthTarget){
-            /* Workflow tự động: chỉ lấy file trong thư mục con khớp đúng
-               tháng + năm cần làm — không thấy thì dừng và báo rõ. */
-            var scopedM = autoFilterFilesByMonth(picked, data.name || folder.name, monthTarget);
-            if(!scopedM.files.length) throw autoMonthNotFoundError(area === "img" ? "Ảnh" : "Mẫu PPT", folder.name, monthTarget);
-            if(scopedM.rootMatch) log("Workflow tự động: thư mục “" + esc(folder.name) + "” chính là thư mục tháng <b>" + esc(monthTarget.label) + "</b> — lấy toàn bộ file trong đó.");
-            else log("Workflow tự động: chỉ lấy file trong thư mục con đúng tháng <b>" + esc(monthTarget.label) + "</b> — " + scopedM.files.length + "/" + picked.length + " file.");
-            picked = scopedM.files;
-          }
           if(!picked.length){
             if(ptxt) ptxt.textContent = "Không tìm thấy file " + cfg.kindLabel + " nào trong thư mục Drive “" + folder.name + "”.";
             log('<span class="warn">Google Drive: thư mục “' + esc(folder.name) + '” không có file ' + cfg.kindLabel + ' nào.</span>', "warn");
@@ -5199,7 +5200,6 @@
           log('Google Drive: đã tải <span class="ok">' + entries.length + ' file</span> từ thư mục “' + esc(folder.name) + '” — đưa vào luồng quét như thư mục trên máy tính.');
           if(area === "img") await scanFolder(entries); else await scanPptFolder(entries);
         } catch(e){
-          if(e && e.code === "monthnotfound") throw e; /* không thấy thư mục tháng: để Workflow tự động dừng hẳn và báo rõ tháng đang tìm */
           var msg = (e && e.code === "notfound")
             ? "Thư mục Drive đã lưu (“" + folder.name + "”) không còn tìm thấy — thư mục có thể đã bị xoá. Hãy bấm “Chọn thư mục khác” ở khối quét này để chọn lại thư mục trên Google Drive."
             : "Không đọc được thư mục Drive “" + folder.name + "”: " + gdLinkErrorText(e);
@@ -5226,13 +5226,13 @@
       }
       /* "Quét lại thư mục đã lưu": đọc thẳng thư mục đã liên kết
          qua Drive API — không chọn lại, không hỏi lại. */
-      async function gdRescanSaved(area, monthTarget){
+      async function gdRescanSaved(area){
         if(gdBusy) return;
         var folder = gdSavedFolders[area];
         if(!folder) return;
         gdBusy = true;
         try {
-          await gdScanDriveFolder(area, folder, monthTarget);
+          await gdScanDriveFolder(area, folder);
         } finally {
           gdBusy = false;
         }
@@ -6094,6 +6094,7 @@
       var autoCfg = {
         content: null,           // {id,name,url,count} thư mục Nội dung trên Drive
         out: null,               // {id,name,url,count} thư mục Đích trên Drive
+        monthFolder: null,       // {id,name,url,count} thư mục “Mục cần làm ngay” được trỏ thẳng — có thì dùng đúng thư mục này cho ảnh
         engine: "",              // "" = theo phương thức dịch đang chọn trong app
         templateSource: "canva", // canva | drive | builtin
         approval: "review",      // review | auto
@@ -6103,8 +6104,7 @@
         times: ["08:00"],        // tối đa 10 mốc giờ chạy mỗi ngày, chọn bằng nút “Chọn”
         timeLog: [],             // lịch sử mốc giờ: [{t, at (epoch ms, 0 = lưu từ trước), act: "add"|"del"}] mới nhất trước, tối đa 20 dòng
         firedMap: {},            // "YYYY-M-D|HH:MM" -> 1: mốc giờ đó hôm nay đã chạy rồi
-        lastFired: "",
-        month: ""                // "YYYY-MM" — tháng cần làm; rỗng = tháng hiện tại
+        lastFired: ""
       };
       var autoBusy = false;
       var autoLastPptx = null;   // {blob,name,at} — bản .pptx xuất gần nhất (giữ trong bộ nhớ trang)
@@ -6116,6 +6116,7 @@
           if(o && typeof o === "object"){
             if(o.content && o.content.id) autoCfg.content = o.content;
             if(o.out && o.out.id) autoCfg.out = o.out;
+            if(o.monthFolder && o.monthFolder.id) autoCfg.monthFolder = o.monthFolder;
             if(typeof o.engine === "string") autoCfg.engine = o.engine;
             if(["canva","drive","builtin"].indexOf(o.templateSource) >= 0) autoCfg.templateSource = o.templateSource;
             if(o.approval === "auto" || o.approval === "review") autoCfg.approval = o.approval;
@@ -6140,7 +6141,6 @@
             autoCfg.timeLog = tlog.slice(0, 20);
             if(o.firedMap && typeof o.firedMap === "object") autoCfg.firedMap = o.firedMap;
             if(typeof o.lastFired === "string") autoCfg.lastFired = o.lastFired;
-            if(/^\d{4}-(0[1-9]|1[0-2])$/.test(o.month || "")) autoCfg.month = o.month;
           }
         } catch(e){ /* cấu hình lưu hỏng → dùng mặc định */ }
       }
@@ -6230,6 +6230,8 @@
         var fi = $("autoFolderImg"); if(fi) fi.textContent = autoFolderLabel(gdSavedFolders.img, "Chưa chọn");
         var fp = $("autoFolderPpt"); if(fp) fp.textContent = autoFolderLabel(gdSavedFolders.ppt, "Chưa chọn");
         var fo = $("autoFolderOut"); if(fo) fo.textContent = autoFolderLabel(autoCfg.out, "Chưa chọn");
+        var fm = $("autoFolderMonth"); if(fm) fm.textContent = autoFolderLabel(autoCfg.monthFolder, "Chưa trỏ — chạy với thư mục Ảnh & Nội dung đã chọn");
+        var cm = $("btnAutoClearMonthFolder"); if(cm) cm.classList.toggle("hidden", !autoCfg.monthFolder);
         /* --- trạng thái kết nối thật --- */
         var rows = "";
         var creds = gdOptCreds();
@@ -6261,7 +6263,6 @@
         var fq = $("autoFreq"); if(fq) fq.value = autoCfg.freq;
         var dw = $("autoDow"); if(dw) dw.value = String(autoCfg.dow);
         var tm = $("autoTime"); if(tm && document.activeElement !== tm) tm.value = autoCfg.time;
-        var am = $("autoMonth"); if(am && document.activeElement !== am) am.value = autoTargetMonth().key;
         /* Khu vực mốc giờ đã chọn: mỗi giờ 1 chip, bấm × trên chip để xóa */
         var tlist = $("autoTimeList");
         if(tlist){
@@ -6333,13 +6334,14 @@
         return data || {};
       }
       /* ---- Chọn thư mục Nội dung / Đích bằng Google Picker ---- */
-      function autoKindLabel(kind){ return kind === "content" ? "Nội dung" : "Đích (nhận file PPT)"; }
+      function autoKindLabel(kind){ return kind === "content" ? "Nội dung" : (kind === "monthFolder" ? "Mục cần làm ngay" : "Đích (nhận file PPT)"); }
+      function autoPickTitle(kind){ return kind === "content" ? "Chọn thư mục NỘI DUNG trên Google Drive" : (kind === "monthFolder" ? "Chọn thư mục CẦN LÀM NGAY trên Google Drive" : "Chọn thư mục ĐÍCH nhận file PPT trên Google Drive"); }
       async function autoSavePickedFolder(kind, folder){
         var saved = { id: folder.id, name: folder.name || "", url: gdFolderUrl(folder.id), count: null };
         try {
           var d = await gdFetchApiFolder(folder.id);
           saved.name = d.name || saved.name;
-          saved.count = kind === "content" ? d.files.filter(autoIsContentFile).length : d.files.length;
+          saved.count = kind === "content" ? d.files.filter(autoIsContentFile).length : (kind === "monthFolder" ? d.files.filter(gdIsImageFile).length : d.files.length);
         } catch(e){ /* vẫn lưu thư mục đã chọn dù chưa đếm được file */ }
         autoCfg[kind] = saved;
         autoSaveCfg();
@@ -6367,7 +6369,7 @@
           var builder = new window.google.picker.PickerBuilder()
             .addView(view)
             .setOAuthToken(gdAccessToken)
-            .setTitle(kind === "content" ? "Chọn thư mục NỘI DUNG trên Google Drive" : "Chọn thư mục ĐÍCH nhận file PPT trên Google Drive")
+            .setTitle(autoPickTitle(kind))
             .setCallback(function(data){
               if(data && data.action === window.google.picker.Action.PICKED){
                 var doc = data.docs && data.docs[0];
@@ -6383,7 +6385,7 @@
         if(old) old.remove();
         var modal = document.createElement("div");
         modal.className = "gd-modal"; modal.id = "autoFolderModal";
-        modal.innerHTML = '<div class="gd-modal-box"><div class="gd-modal-head"><b>' + (kind === "content" ? "Chọn thư mục NỘI DUNG trên Google Drive" : "Chọn thư mục ĐÍCH trên Google Drive") + '</b><button type="button" class="gd-modal-close" aria-label="Đóng">✕</button></div><div class="gd-modal-list"><div class="gd-modal-empty">Đang liệt kê thư mục Drive của bạn…</div></div></div>';
+        modal.innerHTML = '<div class="gd-modal-box"><div class="gd-modal-head"><b>' + autoPickTitle(kind) + '</b><button type="button" class="gd-modal-close" aria-label="Đóng">✕</button></div><div class="gd-modal-list"><div class="gd-modal-empty">Đang liệt kê thư mục Drive của bạn…</div></div></div>';
         document.body.appendChild(modal);
         function close(){ modal.remove(); }
         modal.addEventListener("click", function(e){ if(e.target === modal) close(); });
@@ -6415,88 +6417,17 @@
         if(mt === "application/vnd.google-apps.document" || mt === "application/vnd.google-apps.spreadsheet") return true;
         return /\.(docx|xlsx|txt|md)$/i.test(f.name || "");
       }
-      /* ---- Tháng cần làm: nhận diện tháng + năm từ tên thư mục ----
-         Các dạng tên được nhận: T12 · 12 · Tháng 12 · 12/2026 · 2026-12.
-         Tên chỉ có tháng (T1) thì năm lấy từ thư mục cha trong đường dẫn:
-         T1 nằm trong “2026” là 1/2026, nằm trong “2027” là 1/2027 — khớp
-         CẢ tháng lẫn năm nên không bao giờ lấy nhầm hình 1/2026 cho 1/2027. */
-      function autoTargetMonth(){
-        var v = autoCfg.month;
-        if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(v || "")){
-          var d = new Date();
-          v = d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2);
-        }
-        var p = v.split("-");
-        return { key: v, year: Number(p[0]), month: Number(p[1]), label: Number(p[1]) + "/" + p[0] };
-      }
-      function autoParseMonthYear(name){
-        var s = " " + String(name || "").toLowerCase().replace(/[._]+/g, " ") + " ";
-        var year = null, month = null, m;
-        m = s.match(/(20\d{2})/);
-        if(m) year = parseInt(m[1], 10);
-        m = s.match(/th[aá]ng\s*(1[0-2]|0[1-9]|[1-9])(?![0-9])/) || s.match(/[\s\-]t\s*(1[0-2]|0[1-9]|[1-9])(?![0-9])/);
-        if(m) month = parseInt(m[1], 10);
-        if(month == null){
-          var rest = year != null ? s.replace(String(year), " ") : s;
-          m = rest.match(/(?:^|\D)(1[0-2]|0[1-9]|[1-9])(?!\d)/);
-          if(m) month = parseInt(m[1], 10);
-        }
-        if(month == null && year == null) return null;
-        return { month: month, year: year };
-      }
-      /* Tháng + năm hiệu lực của 1 file: xét thư mục chứa file trước, đi
-         ngược dần lên thư mục gốc đã chọn; gặp tháng ở đâu lấy tháng ở đó,
-         năm lấy ở chính thư mục đó hoặc thư mục cha gần nhất có năm. */
-      function autoFileMonthYear(f, rootName){
-        var segs = [rootName || ""];
-        if(f.sub) String(f.sub).split("/").forEach(function(x){ if(x) segs.push(x); });
-        for(var i = segs.length - 1; i >= 0; i--){
-          var p = autoParseMonthYear(segs[i]);
-          if(p && p.month != null){
-            var year = p.year;
-            if(year == null){
-              for(var j = i - 1; j >= 0; j--){
-                var q = autoParseMonthYear(segs[j]);
-                if(q && q.year != null){ year = q.year; break; }
-              }
-            }
-            return { month: p.month, year: year };
-          }
-        }
-        return null;
-      }
-      /* Chính thư mục đã chọn khớp tháng cần làm (đúng tháng; năm khớp
-         hoặc tên thư mục không ghi năm) → dùng luôn cả thư mục đó. */
-      function autoRootMonthMatch(rootName, tgt){
-        var p = autoParseMonthYear(rootName);
-        if(!p || p.month == null || p.month !== tgt.month) return false;
-        return p.year == null || p.year === tgt.year;
-      }
-      /* Lọc danh sách file Drive theo tháng cần làm — khớp CẢ tháng lẫn năm */
-      function autoFilterFilesByMonth(files, rootName, tgt){
-        if(autoRootMonthMatch(rootName, tgt)) return { rootMatch: true, files: files.slice() };
-        var out = files.filter(function(f){
-          var fm = autoFileMonthYear(f, rootName);
-          return !!fm && fm.year != null && fm.month === tgt.month && fm.year === tgt.year;
-        });
-        return { rootMatch: false, files: out };
-      }
-      function autoMonthNotFoundError(kindLabel, folderName, tgt){
-        var e = new Error("Không tìm thấy thư mục tháng " + tgt.label + " trong thư mục " + kindLabel + " “" + folderName + "” — app chỉ lấy đúng tháng " + tgt.label + " (các dạng tên như T" + tgt.month + ", Tháng " + tgt.month + ", " + tgt.label + ", " + tgt.year + "-" + ("0" + tgt.month).slice(-2) + "), tuyệt đối không lấy hình/nội dung của tháng khác thay thế. Hãy kiểm tra lại thư mục con trên Drive hoặc đổi ô “Tháng cần làm” ở hub.");
-        e.code = "monthnotfound";
-        return e;
-      }
       async function autoLoadContentFromDrive(){
         var folder = autoCfg.content;
         if(!folder) return false;
         var data = await gdFetchApiFolder(folder.id);
         var cand = (data.files || []).filter(autoIsContentFile);
         if(!cand.length) throw new Error("Thư mục Nội dung “" + folder.name + "” chưa có file Word / Excel / Google Docs / Sheets / .txt nào.");
-        var tgtC = autoTargetMonth();
-        var scopedC = autoFilterFilesByMonth(cand, data.name || folder.name, tgtC);
-        if(!scopedC.files.length) throw autoMonthNotFoundError("Nội dung", folder.name, tgtC);
-        if(!scopedC.rootMatch) log("Workflow tự động: chỉ lấy nội dung trong thư mục con đúng tháng <b>" + esc(tgtC.label) + "</b>.");
-        cand = scopedC.files;
+        if(autoCfg.monthFolder){
+          /* Đã trỏ “Mục cần làm ngay” → ảnh lấy đúng thư mục đó; nội dung
+             vẫn lấy file mới nhất trong thư mục Nội dung đã chọn. */
+          log("Workflow tự động: đã trỏ mục cần làm ngay “" + esc(autoCfg.monthFolder.name || "") + "” — nội dung lấy file mới nhất trong thư mục Nội dung.");
+        }
         cand.sort(function(a, b){ return String(b.modifiedTime || "").localeCompare(String(a.modifiedTime || "")); });
         var f = cand[0];
         log('Workflow tự động: lấy file nội dung mới nhất trên Drive: <b>' + esc(f.name) + '</b> (trong thư mục “' + esc(folder.name) + '”).');
@@ -6554,8 +6485,8 @@
         autoSetMsg("", "");
         autoSetBadge("run", "Đang chạy A → Z…");
         log('<span class="iter">══ Workflow tự động A→Z bắt đầu ══</span>');
-        var tgtRun = autoTargetMonth();
-        log("Workflow tự động: tháng cần làm <b>" + esc(tgtRun.label) + "</b> — chỉ lấy nội dung + ảnh đúng tháng + năm này.");
+        if(autoCfg.monthFolder) log("Workflow tự động: dùng đúng thư mục đã trỏ cho mục cần làm ngay <b>“" + esc(autoCfg.monthFolder.name || "") + "”</b>.");
+        else log("Workflow tự động: chưa trỏ mục cần làm ngay — chạy với thư mục Ảnh &amp; Nội dung đã chọn.");
         try {
           /* Bước 1 — nội dung từ Drive */
           autoSetStep(1, "run", "Đang đọc Drive…");
@@ -6570,10 +6501,15 @@
             throw new Error("Chưa có nội dung: chọn thư mục Nội dung trên Drive ở Workflow tự động, hoặc nhập nội dung vào ô Nội dung sự kiện.");
           }
           /* Bước 2 — AI phân tích ảnh (và mẫu) từ Drive */
-          autoSetStep(2, "run", "Đang quét ảnh tháng " + tgtRun.label + "…");
-          if(gdSavedFolders.img){
+          autoSetStep(2, "run", autoCfg.monthFolder ? "Đang quét ảnh trong thư mục đã trỏ…" : "Đang quét ảnh trong thư mục Ảnh đã chọn…");
+          if(autoCfg.monthFolder){
+            /* Đã trỏ “Mục cần làm ngay”: quét thẳng thư mục đó (gồm thư mục
+               con), không qua thư mục Ảnh đã lưu. */
             setGdSource("img", "drive");
-            await gdRescanSaved("img", tgtRun);
+            await gdScanDriveFolder("img", autoCfg.monthFolder);
+          } else if(gdSavedFolders.img){
+            setGdSource("img", "drive");
+            await gdRescanSaved("img");
           }
           if(autoCfg.templateSource === "drive" && gdSavedFolders.ppt){
             setGdSource("ppt", "drive");
@@ -6663,12 +6599,17 @@
       /* ---- Lịch chọn ngày chạy hằng tháng ngay trong hub ----
          Dùng đối tượng schedule chung: ngày giờ chọn ở đây là ngày giờ
          bộ hẹn giờ cuối tháng (checkSchedule) dùng để tự chạy. */
+      /* Tháng đang XEM trên lịch hub (chỉ là tháng hiển thị — ngày chạy đã
+         chọn vẫn là ngày trong tháng của bộ hẹn giờ, không đổi theo tháng xem) */
+      var autoCalView = null;
       function renderAutoCal(){
         var wrap = $("autoCalWrap"); if(!wrap) return;
         /* Lịch tháng LUÔN hiện trong khối Lịch tự động (không chờ chọn
            “Mỗi tháng” mới hiện) — bấm một ngày là app tự bật Mỗi tháng. */
         var now = new Date();
-        var y = now.getFullYear(), m = now.getMonth();
+        if(!autoCalView) autoCalView = { y: now.getFullYear(), m: now.getMonth() };
+        var y = autoCalView.y, m = autoCalView.m;
+        var isCurMonth = (y === now.getFullYear() && m === now.getMonth());
         $("autoCalTitle").textContent = "Tháng " + (m + 1) + "/" + y + " — bấm chọn ngày chạy";
         var offset = (new Date(y, m, 1).getDay() + 6) % 7; /* Thứ 2 = cột đầu */
         var days = schedLastDay(y, m);
@@ -6677,7 +6618,7 @@
         ["T2","T3","T4","T5","T6","T7","CN"].forEach(function(d){ html += '<div class="dow">' + d + '</div>'; });
         for(var i = 0; i < offset; i++) html += '<div class="blank"></div>';
         for(var d = 1; d <= days; d++){
-          html += '<button type="button" class="sched-day' + (d === selDay ? " sel" : "") + (d === now.getDate() ? " today" : "") + '" data-day="' + d + '">' + d + '</button>';
+          html += '<button type="button" class="sched-day' + (d === selDay ? " sel" : "") + (isCurMonth && d === now.getDate() ? " today" : "") + '" data-day="' + d + '">' + d + '</button>';
         }
         var cal = $("autoCal");
         cal.innerHTML = html;
@@ -6752,6 +6693,14 @@
       }
       if($("btnAutoPickContent")) $("btnAutoPickContent").addEventListener("click", function(){ autoPickFolder("content"); });
       if($("btnAutoPickOut")) $("btnAutoPickOut").addEventListener("click", function(){ autoPickFolder("out"); });
+      if($("btnAutoPickMonthFolder")) $("btnAutoPickMonthFolder").addEventListener("click", function(){ autoPickFolder("monthFolder"); });
+      if($("btnAutoClearMonthFolder")) $("btnAutoClearMonthFolder").addEventListener("click", function(){
+        autoCfg.monthFolder = null;
+        autoSaveCfg();
+        renderAutoHub();
+        autoSetMsg("ok", "Đã bỏ trỏ mục cần làm ngay — khi chạy, app dùng thư mục Ảnh & Nội dung đã chọn như bình thường.");
+        log("Workflow tự động: đã bỏ trỏ mục cần làm ngay — chạy với thư mục Ảnh & Nội dung đã chọn.");
+      });
       if($("btnAutoGoImg")) $("btnAutoGoImg").addEventListener("click", function(){
         setGdSource("img", "drive");
         if(window.__showView) window.__showView("cardCollect");
@@ -6849,14 +6798,6 @@
         autoSaveCfg();
         renderAutoHub();
       });
-      if($("autoMonth")) $("autoMonth").addEventListener("change", function(e){
-        if(/^\d{4}-(0[1-9]|1[0-2])$/.test(e.target.value || "")){
-          autoCfg.month = e.target.value;
-          autoSaveCfg();
-          log("Workflow tự động: tháng cần làm = <b>" + esc(autoTargetMonth().label) + "</b> — khi chạy chỉ lấy nội dung + ảnh đúng tháng + năm này.");
-        }
-        renderAutoHub();
-      });
       /* ---- Thông báo khi tạo xong PPT: kiểu thông báo + nút thử ---- */
       if($("autoNotify")){
         $("autoNotify").value = notifyCfg.mode;
@@ -6909,6 +6850,17 @@
           autoApplyFreq(prevQ);
         } else renderAutoHub();
       });
+      /* Nút ‹ › ở tiêu đề lịch hub: chuyển tháng ĐANG XEM (tháng sau / tháng
+         trước) để chọn ngày chạy ở tháng khác; ngày đã chọn không đổi. */
+      function autoCalShiftMonth(delta){
+        var now = new Date();
+        if(!autoCalView) autoCalView = { y: now.getFullYear(), m: now.getMonth() };
+        var t = new Date(autoCalView.y, autoCalView.m + delta, 1);
+        autoCalView = { y: t.getFullYear(), m: t.getMonth() };
+        renderAutoCal();
+      }
+      if($("autoCalPrev")) $("autoCalPrev").addEventListener("click", function(){ autoCalShiftMonth(-1); });
+      if($("autoCalNext")) $("autoCalNext").addEventListener("click", function(){ autoCalShiftMonth(1); });
       /* Nút “Chọn”: đưa giờ đang chọn ở ô giờ vào danh sách mốc giờ (khu vực chip bên dưới) */
       if($("btnAutoAddTime")) $("btnAutoAddTime").addEventListener("click", function(){
         var inp = $("autoTime");
