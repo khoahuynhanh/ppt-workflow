@@ -614,8 +614,10 @@
       .auto-mini:disabled{opacity:.55;cursor:not-allowed}
       /* Hộp thư mục Drive: 4 hàng cao đều nhau, nút cùng một cột + cùng bề rộng cho cân đối */
       .auto-box.folders .auto-row{min-height:84px;padding:10px 0}
-      /* Nhãn các hàng thư mục trong thẻ nguồn Drive: căn giữa hàng, nút chọn vẫn ở cột phải */
-      .auto-box.folders .auto-row .lb{text-align:center}
+      /* Nhãn các hàng thư mục trong thẻ nguồn Drive: căn trái, mọi nhãn bắt đầu
+         cùng một vị trí bên trái để thẳng thành một cột dọc (bỏ căn giữa cũ —
+         căn giữa làm các nhãn bắt đầu lệch nhau) */
+      .auto-box.folders .auto-row .lb{text-align:left}
       .auto-box.folders .auto-mini{width:102px;text-align:center}
       .auto-conn{display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-top:1px solid var(--line);font-size:13px;line-height:1.55;color:var(--ink2)}
       .auto-conn:first-of-type{border-top:none}
@@ -784,19 +786,19 @@
           <div class="auto-box folders area-src">
             <h3>Nguồn vào &amp; đích ra — Google Drive</h3>
             <div class="auto-row">
-              <div class="lb">Thư mục Nội dung (Word / Excel / Docs / Sheets)<b id="autoFolderContent">Chưa chọn</b></div>
+              <div class="lb">Thư mục Nội dung<b id="autoFolderContent">Chưa chọn</b></div>
               <button type="button" class="auto-mini" id="btnAutoPickContent">Chọn</button>
             </div>
             <div class="auto-row">
-              <div class="lb">Thư mục Ảnh (AI tự lọc đẹp / trùng)<b id="autoFolderImg">Chưa chọn</b></div>
-              <button type="button" class="auto-mini" id="btnAutoGoImg">Chọn / đổi</button>
+              <div class="lb">Thư mục Ảnh<b id="autoFolderImg">Chưa chọn</b></div>
+              <button type="button" class="auto-mini" id="btnAutoGoImg">Chọn</button>
             </div>
             <div class="auto-row">
-              <div class="lb">Thư mục Mẫu PPT (.pptx)<b id="autoFolderPpt">Chưa chọn</b></div>
-              <button type="button" class="auto-mini" id="btnAutoGoPpt">Chọn / đổi</button>
+              <div class="lb">Thư mục Mẫu PPT<b id="autoFolderPpt">Chưa chọn</b></div>
+              <button type="button" class="auto-mini" id="btnAutoGoPpt">Chọn</button>
             </div>
             <div class="auto-row">
-              <div class="lb">Thư mục Đích — nơi nhận file PPT xong<b id="autoFolderOut">Chưa chọn</b></div>
+              <div class="lb">Thư mục Đích<b id="autoFolderOut">Chưa chọn</b></div>
               <button type="button" class="auto-mini" id="btnAutoPickOut">Chọn</button>
             </div>
             <div class="auto-row">
@@ -821,6 +823,7 @@
               <label for="autoTemplateSource">Nguồn thiết kế PPT</label>
               <select class="auto-sel" id="autoTemplateSource">
                 <option value="canva">Canva — mẫu đã chọn</option>
+                <option value="canvaai">Canva — AI thiết kế</option>
                 <option value="drive">Google Drive — mẫu .pptx</option>
                 <option value="builtin">Mẫu có sẵn trong app</option>
               </select>
@@ -6108,7 +6111,7 @@
         out: null,               // {id,name,url,count} thư mục Đích trên Drive
         monthFolder: null,       // {id,name,url,count} thư mục “Mục cần làm ngay” được trỏ thẳng — có thì dùng đúng thư mục này cho ảnh
         engine: "",              // "" = theo phương thức dịch đang chọn trong app
-        templateSource: "canva", // canva | drive | builtin
+        templateSource: "canva", // canva | canvaai | drive | builtin
         approval: "review",      // review | auto
         freq: "off",             // off | daily | weekly | monthly
         dow: 1,
@@ -6130,7 +6133,7 @@
             if(o.out && o.out.id) autoCfg.out = o.out;
             if(o.monthFolder && o.monthFolder.id) autoCfg.monthFolder = o.monthFolder;
             if(typeof o.engine === "string") autoCfg.engine = o.engine;
-            if(["canva","drive","builtin"].indexOf(o.templateSource) >= 0) autoCfg.templateSource = o.templateSource;
+            if(["canva","canvaai","drive","builtin"].indexOf(o.templateSource) >= 0) autoCfg.templateSource = o.templateSource;
             if(o.approval === "auto" || o.approval === "review") autoCfg.approval = o.approval;
             if(["off","daily","weekly","monthly"].indexOf(o.freq) >= 0) autoCfg.freq = o.freq;
             if(typeof o.dow === "number") autoCfg.dow = o.dow;
@@ -6157,13 +6160,13 @@
         } catch(e){ /* cấu hình lưu hỏng → dùng mặc định */ }
       }
       var AUTO_STEPS = [
-        { t: "Lấy nội dung từ Drive", d: "File mới nhất trong thư mục Nội dung · không có file thì dùng text thư mục (tên thư mục + tên file / thư mục con)" },
-        { t: "AI phân tích ảnh trên Drive", d: "Đẹp thì lấy · trùng lấy 1 bản · xấu loại" },
-        { t: "AI dịch + soạn nội dung", d: "Dịch tiếng Nhật, giữ cấu trúc gốc" },
-        { t: "Thiết kế PPT theo mẫu Canva", d: "Text + ảnh vào mẫu, slide 16:9" },
-        { t: "QA + kiểm duyệt", d: "Kiểm lỗi, chờ duyệt hoặc tự duyệt" },
-        { t: "Xuất file PPT hoàn chỉnh", d: "File .pptx đúng số trang" },
-        { t: "Đưa lên Google Drive", d: "Tải vào thư mục Đích" }
+        { t: "Lấy nội dung từ Drive" },
+        { t: "AI phân tích ảnh trên Drive" },
+        { t: "AI dịch + soạn nội dung" },
+        { t: "Thiết kế PPT theo mẫu Canva" },
+        { t: "QA + kiểm duyệt" },
+        { t: "Xuất file PPT hoàn chỉnh" },
+        { t: "Đưa lên Google Drive" }
       ];
       function autoBuildPipe(){
         var w = $("autoPipe");
@@ -6171,7 +6174,7 @@
         AUTO_STEPS.forEach(function(s, i){
           var d = document.createElement("div");
           d.className = "auto-step"; d.id = "autoStep" + (i + 1);
-          d.innerHTML = '<span class="n">BƯỚC ' + (i + 1) + '</span><b>' + esc(s.t) + '</b><span class="st">Chờ</span><span style="display:block;font-size:11px;line-height:1.45;color:#7d9db3;margin-top:3px">' + esc(s.d) + '</span>';
+          d.innerHTML = '<span class="n">BƯỚC ' + (i + 1) + '</span><b>' + esc(s.t) + '</b><span class="st">Chờ</span>';
           w.appendChild(d);
         });
       }
@@ -6256,7 +6259,9 @@
         else if(trConnState[m] && trConnState[m].status === "ok") rows += autoConnRow("ok", "<b>AI xử lý:</b> " + esc(trMethodName(m)) + " — đã kết nối OK.");
         else if(trConnState[m] && trConnState[m].status === "err") rows += autoConnRow("err", "<b>AI xử lý:</b> " + esc(trMethodName(m)) + " — lỗi kết nối: " + esc(trConnState[m].detail || ""));
         else rows += autoConnRow("warn", "<b>AI xử lý:</b> " + esc(trMethodName(m)) + " — đã có key, chưa kiểm tra.");
-        if(autoCfg.templateSource === "canva"){
+        if(autoCfg.templateSource === "canvaai"){
+          rows += autoConnRow("ok", "<b>Thiết kế Canva AI:</b> khi chạy, app gói các ảnh đã chọn + chủ đề nội dung thành 1 file ZIP rồi mở Canva để AI tự thiết kế theo chủ đề.");
+        } else if(autoCfg.templateSource === "canva"){
           if(canvaState.selected) rows += autoConnRow("ok", "<b>Thiết kế Canva:</b> mẫu “" + esc((TEMPLATES[state.template] || {}).name || canvaState.selected) + "”.");
           else rows += autoConnRow("warn", "<b>Thiết kế Canva:</b> chưa chọn mẫu — app dùng mẫu mặc định.");
         } else if(autoCfg.templateSource === "drive"){
@@ -6525,6 +6530,88 @@
         log('Workflow tự động: đã tải file <span class="ok">“' + esc(autoLastUpload.name) + '”</span> lên thư mục Đích “' + esc(autoCfg.out.name || "") + '” trên Google Drive.');
         return autoLastUpload;
       }
+      /* ---- Nguồn “Canva — AI thiết kế”: bàn giao cho Canva AI ----
+         App gói toàn bộ ảnh đã chọn (state.images sau bước lọc) + bản chủ
+         đề nội dung thành 1 file ZIP tải xuống máy, rồi mở Canva ở tab
+         mới: người dùng kéo ZIP vào mục Uploads của Canva để tải ảnh lên,
+         Canva AI tự thiết kế PPT theo chủ đề trong file chu-de-thiet-ke.txt
+         kèm trong ZIP. Trang này không có kết nối API tới tài khoản Canva
+         (xem ghi chú ở panel Canva) nên không đẩy thẳng file vào Canva
+         được — ZIP là gói bàn giao ảnh + chủ đề cho Canva. */
+      function autoDownloadBlob(blob, name){
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement("a");
+        a.href = url; a.download = name;
+        document.body.appendChild(a); a.click();
+        setTimeout(function(){ try { document.body.removeChild(a); URL.revokeObjectURL(url); } catch(e){} }, 4000);
+      }
+      async function autoUrlToBlob(u){
+        if(!u) return null;
+        try { var r = await fetch(u); if(r.ok) return await r.blob(); } catch(e){}
+        if(String(u).indexOf("data:") === 0){
+          var m = /^data:([^;,]+)?(;base64)?,([\s\S]*)$/.exec(u);
+          if(m){
+            var bin = m[2] ? atob(m[3]) : decodeURIComponent(m[3]);
+            var arr = new Uint8Array(bin.length);
+            for(var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+            return new Blob([arr], { type: m[1] || "image/jpeg" });
+          }
+        }
+        return null;
+      }
+      function autoImgExt(name, blob){
+        var m = /\.([a-z0-9]{3,4})(?:\?.*)?$/i.exec(name || "");
+        if(m) return m[1].toLowerCase();
+        var t = (blob && blob.type) || "";
+        if(t.indexOf("png") >= 0) return "png";
+        if(t.indexOf("webp") >= 0) return "webp";
+        return "jpg";
+      }
+      async function autoCanvaAiDesign(){
+        autoSetStep(3, "run", "Đang soạn chủ đề cho Canva AI…");
+        var inf = info();
+        var topic = (inf.name || "").trim();
+        var brief = "Chủ đề thiết kế PPT: " + (topic || "theo nội dung sự kiện bên dưới") +
+          "\nSố ảnh đính kèm: " + state.images.length + " ảnh (đã được AI lọc đẹp, bỏ ảnh trùng)." +
+          "\n\n===== NỘI DUNG SỰ KIỆN =====\n" + (inf.content || "");
+        autoSetStep(3, "done", topic ? "Chủ đề: " + topic : "Theo nội dung sự kiện");
+        log("Workflow tự động: nguồn thiết kế = <b>Canva — AI thiết kế</b> — chủ đề: “" + esc(topic || "theo nội dung sự kiện") + "”.");
+        autoSetStep(4, "run", "Đang gói " + state.images.length + " ảnh để tải lên Canva…");
+        if(typeof JSZip === "undefined"){ try { await window.ensureLibs(); } catch(e){} }
+        if(typeof JSZip === "undefined") throw new Error("Chưa tải được thư viện nén file — kiểm tra kết nối mạng rồi chạy lại.");
+        var zip = new JSZip();
+        zip.file("chu-de-thiet-ke.txt", brief);
+        var packed = 0;
+        for(var i = 0; i < state.images.length; i++){
+          var im = state.images[i];
+          var blob = await autoUrlToBlob(im.dataUrl);
+          if(!blob) continue;
+          var base = String(im.name || ("anh-" + (i + 1))).replace(/\.[a-z0-9]{3,4}$/i, "").replace(/[\\/:*?"<>|]+/g, "-");
+          var num = String(i + 1); if(num.length < 2) num = "0" + num;
+          zip.file(num + "-" + base + "." + autoImgExt(im.name, blob), blob);
+          packed++;
+        }
+        if(!packed) throw new Error("Không đọc được dữ liệu ảnh nào để bàn giao cho Canva — quét lại ảnh rồi chạy lại.");
+        var zipBlob = await zip.generateAsync({ type: "blob" });
+        autoDownloadBlob(zipBlob, "anh-cho-canva-ai.zip");
+        var canvaUrl = (canvaState.link && isCanvaLink(canvaState.link)) ? canvaState.link : "https://www.canva.com/";
+        try { window.open(canvaUrl, "_blank"); } catch(e){}
+        autoSetStep(4, "done", "Đã gói " + packed + " ảnh + mở Canva");
+        autoSetStep(5, "warn", "Canva AI thiết kế tiếp");
+        autoSetStep(6, "warn", "Xuất file ngay trên Canva");
+        autoSetStep(7, "warn", "Tải từ Canva về sau");
+        autoSetBadge("done", "Đã bàn giao cho Canva AI");
+        autoSetMsg("ok", "Đã bàn giao cho <b>Canva AI</b>: <b>" + packed + " ảnh</b> đã chọn + file chủ đề <b>chu-de-thiet-ke.txt</b> đã gói trong <b>“anh-cho-canva-ai.zip”</b> và tải xuống máy, Canva cũng đã mở ở tab mới. Trong Canva: vào <b>Uploads</b>, kéo file ZIP vào để tải ảnh lên, rồi dùng <b>Canva AI / Magic Design</b> với chủ đề trong file .txt — AI sẽ tự thiết kế PPT theo nội dung. Thiết kế xong, xuất .pptx từ Canva và tải vào thư mục Đích như bình thường.");
+        log('<span class="iter">══ Workflow tự động: đã bàn giao ' + packed + ' ảnh + chủ đề cho Canva AI (file anh-cho-canva-ai.zip) ══</span>');
+        notifyDone({
+          kind: "ok",
+          title: "Đã gói ảnh + mở Canva — AI thiết kế tiếp trên Canva",
+          body: packed + " ảnh đã chọn nằm trong file “anh-cho-canva-ai.zip” vừa tải xuống, kèm file chủ đề chu-de-thiet-ke.txt. Kéo ZIP vào mục Uploads trên Canva rồi để Canva AI thiết kế theo chủ đề đó.",
+          actions: [
+            { label: "Mở Canva", fn: function(){ window.open(canvaUrl, "_blank"); } }
+          ]
+        });
+      }
       /* ---- Chạy toàn trình A→Z ---- */
       async function autoRunFull(){
         if(autoBusy) return;
@@ -6587,6 +6674,12 @@
           }
           autoSetStep(2, "done", "Giữ " + state.images.length + " ảnh đẹp" + (scanState.total ? " · loại " + (scanState.bad + scanState.dup) + " ảnh xấu/trùng" : ""));
           log("Workflow tự động: AI phân tích ảnh xong — giữ <b>" + state.images.length + " ảnh</b>" + (scanState.total ? " (quét " + scanState.total + " ảnh: bỏ " + scanState.bad + " ảnh xấu, " + scanState.dup + " ảnh trùng — chi tiết + lý do ở báo cáo quét)" : "") + ".");
+          if(autoCfg.templateSource === "canvaai"){
+            /* Nguồn “Canva — AI thiết kế”: không dựng slide trong app —
+               gói ảnh đã chọn + chủ đề nội dung rồi bàn giao cho Canva AI. */
+            await autoCanvaAiDesign();
+            return;
+          }
           /* Bước 3 + 4 — dịch, thiết kế theo mẫu, dựng slide, QA (runLoop) */
           autoSetStep(3, "run", "Đang dịch + soạn…");
           autoSetStep(4, "run", "Đang dựng slide…");
