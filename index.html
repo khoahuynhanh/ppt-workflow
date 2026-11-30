@@ -593,13 +593,14 @@
       .auto-step.err{border-color:var(--red)}
       .auto-step.err .st{color:var(--red)}
       .auto-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:12px;
-        grid-template-areas:"src api sched" "hist hist sched"}
+        grid-template-areas:"src api sched" "notify notify sched" "hist hist sched"}
       .auto-box.area-src{grid-area:src}
       .auto-box.area-api{grid-area:api}
       .auto-box.area-sched{grid-area:sched}
+      .auto-box.area-notify{grid-area:notify}
       .auto-box.area-hist{grid-area:hist}
       @media (max-width:900px){
-        .auto-grid{grid-template-columns:1fr;grid-template-areas:"src" "api" "sched" "hist"}
+        .auto-grid{grid-template-columns:1fr;grid-template-areas:"src" "api" "sched" "notify" "hist"}
       }
       .auto-box{background:var(--blue-softer);border:1px solid var(--line);border-radius:12px;padding:14px}
       .auto-box h3{font-size:14.5px;margin:0 0 10px;color:var(--ink)}
@@ -613,6 +614,8 @@
       .auto-mini:disabled{opacity:.55;cursor:not-allowed}
       /* Hộp thư mục Drive: 4 hàng cao đều nhau, nút cùng một cột + cùng bề rộng cho cân đối */
       .auto-box.folders .auto-row{min-height:84px;padding:10px 0}
+      /* Nhãn các hàng thư mục trong thẻ nguồn Drive: căn giữa hàng, nút chọn vẫn ở cột phải */
+      .auto-box.folders .auto-row .lb{text-align:center}
       .auto-box.folders .auto-mini{width:102px;text-align:center}
       .auto-conn{display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-top:1px solid var(--line);font-size:13px;line-height:1.55;color:var(--ink2)}
       .auto-conn:first-of-type{border-top:none}
@@ -797,11 +800,10 @@
               <button type="button" class="auto-mini" id="btnAutoPickOut">Chọn</button>
             </div>
             <div class="auto-row">
-              <div class="lb">Mục cần làm ngay<b id="autoFolderMonth">Chưa trỏ — chạy với thư mục Ảnh &amp; Nội dung đã chọn</b></div>
+              <div class="lb">Mục cần làm ngay</div>
               <button type="button" class="auto-mini" id="btnAutoPickMonthFolder">Chọn</button>
               <button type="button" class="auto-mini hidden" id="btnAutoClearMonthFolder">Bỏ trỏ</button>
             </div>
-            <p class="auto-note">Thư mục Ảnh / Mẫu chọn ở khối quét bên dưới (nguồn “Từ Google Drive”) — chọn 1 lần, app lưu cố định. Thư mục Nội dung và thư mục Đích chọn ngay tại đây bằng Google Picker.</p>
           </div>
           <div class="auto-box tight area-api">
             <h3>Kết nối &amp; API dùng cho tự động</h3>
@@ -830,19 +832,6 @@
                 <option value="auto">Tự duyệt khi QA đạt</option>
               </select>
             </div>
-            <div class="auto-fld">
-              <label for="autoNotify">Thông báo khi tạo xong</label>
-              <select class="auto-sel" id="autoNotify">
-                <option value="toast">Trong app</option>
-                <option value="sound">Trong app + chuông</option>
-                <option value="system">+ thông báo hệ thống</option>
-              </select>
-            </div>
-            <div class="auto-row">
-              <div class="lb">Thử kiểu thông báo đã chọn</div>
-              <button type="button" class="auto-mini" id="btnNotifyTest">Thử thông báo</button>
-            </div>
-            <p class="auto-note">Xong hoặc lỗi, app báo ngay ở góc phải. “Thông báo hệ thống” cần cấp quyền thông báo cho trình duyệt.</p>
           </div>
           <div class="auto-box area-sched">
             <h3>Lịch tự động</h3>
@@ -889,6 +878,21 @@
               <div class="auto-times" id="autoTimeList" aria-live="polite"></div>
               <p class="auto-note auto-time-note" id="autoTimeNote"></p>
             </div>
+          </div>
+          <div class="auto-box tight area-notify">
+            <div class="auto-fld" style="margin-top:0">
+              <label for="autoNotify">Thông báo khi tạo xong</label>
+              <select class="auto-sel" id="autoNotify">
+                <option value="toast">Trong app</option>
+                <option value="sound">Trong app + chuông</option>
+                <option value="system">+ thông báo hệ thống</option>
+              </select>
+            </div>
+            <div class="auto-row">
+              <div class="lb">Thử kiểu thông báo đã chọn</div>
+              <button type="button" class="auto-mini" id="btnNotifyTest">Thử thông báo</button>
+            </div>
+            <p class="auto-note">Xong hoặc lỗi, app báo ngay ở góc phải. “Thông báo hệ thống” cần cấp quyền thông báo cho trình duyệt.</p>
           </div>
           <div class="auto-box area-hist">
             <h3>Lịch sử mốc giờ đã lưu</h3>
@@ -6610,7 +6614,7 @@
         if(!autoCalView) autoCalView = { y: now.getFullYear(), m: now.getMonth() };
         var y = autoCalView.y, m = autoCalView.m;
         var isCurMonth = (y === now.getFullYear() && m === now.getMonth());
-        $("autoCalTitle").textContent = "Tháng " + (m + 1) + "/" + y + " — bấm chọn ngày chạy";
+        $("autoCalTitle").textContent = "Tháng " + (m + 1) + "/" + y;
         var offset = (new Date(y, m, 1).getDay() + 6) % 7; /* Thứ 2 = cột đầu */
         var days = schedLastDay(y, m);
         var selDay = schedule.mode === "last" ? days : schedule.day;
