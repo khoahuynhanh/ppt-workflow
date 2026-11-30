@@ -5567,6 +5567,7 @@
       async function gdFetchApiFolder(folderId){
         var root = await gdDriveApi("files/" + encodeURIComponent(folderId) + "?fields=" + encodeURIComponent("id,name"));
         var files = [];
+        var folders = [];
         var queue = [{ id: folderId, sub: "" }];
         var visited = {};
         var guard = 0;
@@ -5583,8 +5584,10 @@
             (data.files || []).forEach(function(f){
               if(!f || !f.id) return;
               if(f.mimeType === "application/vnd.google-apps.folder"){
+                var subPath = cur.sub ? cur.sub + "/" + (f.name || "thư mục con") : String(f.name || "thư mục con");
+                folders.push({ id: String(f.id), name: String(f.name || ""), sub: subPath });
                 var depth = cur.sub ? cur.sub.split("/").length : 0;
-                if(depth < 6) queue.push({ id: String(f.id), sub: cur.sub ? cur.sub + "/" + (f.name || "thư mục con") : String(f.name || "thư mục con") });
+                if(depth < 6) queue.push({ id: String(f.id), sub: subPath });
               } else {
                 files.push({ id: String(f.id), name: String(f.name || ""), mimeType: String(f.mimeType || ""), modifiedTime: String(f.modifiedTime || ""), sub: cur.sub });
               }
@@ -5592,7 +5595,7 @@
             pageToken = data.nextPageToken || "";
           } while(pageToken);
         }
-        return { name: (root && root.name) || "Thư mục Drive", files: files };
+        return { name: (root && root.name) || "Thư mục Drive", files: files, folders: folders };
       }
       /* Đếm file của 1 thư mục bằng Drive API — dùng cho kiểm tra
          liên kết + sau khi chọn bằng Google Picker. */
@@ -6078,6 +6081,11 @@
          (1) Nội dung text + ảnh + mẫu PPT đã nằm sẵn trên Google Drive
              (thư mục Nội dung chọn tại hub; thư mục Ảnh / Mẫu chọn ở
              khối quét bên dưới — tất cả lưu cố định, chạy sau tự dùng).
+             Dự phòng Bước 1: thư mục Nội dung không có file nội dung
+             (hoặc file đọc ra trống) thì KHÔNG dừng — dùng text của thư
+             mục làm nội dung: tên thư mục đã trỏ ở “Mục cần làm ngay”
+             (chưa trỏ thì thư mục Nội dung) + tên các file và thư mục
+             con bên trong, đưa vào ô Nội dung cho AI soạn bài ở Bước 3.
          (2) AI phân tích ngay trong app: thư mục Ảnh được quét bằng
              đúng bộ máy chấm điểm hiện có — ảnh đẹp thì lấy, ảnh xấu
              (mờ / tối / cháy sáng / độ phân giải thấp) bị loại kèm lý
@@ -6149,7 +6157,7 @@
         } catch(e){ /* cấu hình lưu hỏng → dùng mặc định */ }
       }
       var AUTO_STEPS = [
-        { t: "Lấy nội dung từ Drive", d: "File mới nhất trong thư mục Nội dung" },
+        { t: "Lấy nội dung từ Drive", d: "File mới nhất trong thư mục Nội dung · không có file thì dùng text thư mục (tên thư mục + tên file / thư mục con)" },
         { t: "AI phân tích ảnh trên Drive", d: "Đẹp thì lấy · trùng lấy 1 bản · xấu loại" },
         { t: "AI dịch + soạn nội dung", d: "Dịch tiếng Nhật, giữ cấu trúc gốc" },
         { t: "Thiết kế PPT theo mẫu Canva", d: "Text + ảnh vào mẫu, slide 16:9" },
@@ -6421,12 +6429,46 @@
         if(mt === "application/vnd.google-apps.document" || mt === "application/vnd.google-apps.spreadsheet") return true;
         return /\.(docx|xlsx|txt|md)$/i.test(f.name || "");
       }
+      /* ---- Dự phòng Bước 1: không lấy được nội dung từ file thì dùng
+         TEXT CỦA THƯ MỤC làm nội dung thay vì dừng lại. Thư mục nguồn:
+         thư mục đã trỏ ở “Mục cần làm ngay” nếu có trỏ, chưa trỏ thì
+         thư mục Nội dung. Nội dung = tên thư mục (dòng đầu) + tên các
+         thư mục con và tên các file bên trong — đưa vào ô Nội dung để
+         AI soạn bài ở Bước 3 như nội dung thường. */
+      async function autoUseFolderText(){
+        var target = autoCfg.monthFolder || autoCfg.content;
+        if(!target || !target.id) return false;
+        var data = await gdFetchApiFolder(target.id);
+        var rootName = data.name || target.name || "Thư mục Drive";
+        var lines = [rootName];
+        var subs = (data.folders || []).map(function(f){ return f.sub || f.name || ""; }).filter(Boolean);
+        subs.sort(function(a, b){ return a.localeCompare(b, "vi"); });
+        if(subs.length){
+          lines.push("Thư mục con:");
+          subs.forEach(function(s){ lines.push("- " + s); });
+        }
+        var fileNames = (data.files || []).map(function(f){ return f.sub ? f.sub + "/" + (f.name || "") : (f.name || ""); }).filter(Boolean);
+        fileNames.sort(function(a, b){ return a.localeCompare(b, "vi"); });
+        if(fileNames.length){
+          lines.push("File trong thư mục:");
+          fileNames.forEach(function(s){ lines.push("- " + s); });
+        }
+        setContentText(lines.join("\n"), "text thư mục Google Drive «" + rootName + "»");
+        setContentStatus("ok", "Thư mục Nội dung không có file nội dung — đã dùng text của thư mục “" + rootName + "” (tên thư mục + tên file / thư mục con bên trong) làm nội dung.");
+        log('Workflow tự động: thư mục Nội dung không lấy được nội dung từ file — dùng <b>text của thư mục “' + esc(rootName) + '”</b> làm nội dung (' + subs.length + ' thư mục con, ' + fileNames.length + ' file).');
+        return true;
+      }
       async function autoLoadContentFromDrive(){
         var folder = autoCfg.content;
         if(!folder) return false;
         var data = await gdFetchApiFolder(folder.id);
         var cand = (data.files || []).filter(autoIsContentFile);
-        if(!cand.length) throw new Error("Thư mục Nội dung “" + folder.name + "” chưa có file Word / Excel / Google Docs / Sheets / .txt nào.");
+        if(!cand.length){
+          /* Thư mục Nội dung không có file nội dung nào → dự phòng bằng
+             text của thư mục, không dừng workflow. */
+          if(await autoUseFolderText()) return "folder";
+          throw new Error("Thư mục Nội dung “" + folder.name + "” chưa có file Word / Excel / Google Docs / Sheets / .txt nào.");
+        }
         if(autoCfg.monthFolder){
           /* Đã trỏ “Mục cần làm ngay” → ảnh lấy đúng thư mục đó; nội dung
              vẫn lấy file mới nhất trong thư mục Nội dung đã chọn. */
@@ -6452,11 +6494,15 @@
         } else {
           var b3 = await gdDriveApiDownload(f.id);
           var txt = await b3.text();
-          if(!txt.trim()) throw new Error("File nội dung “" + f.name + "” trên Drive đang trống.");
-          setContentText(txt, "Google Drive «" + f.name + "»");
+          if(txt.trim()) setContentText(txt, "Google Drive «" + f.name + "»");
+          else log("Workflow tự động: file nội dung “" + esc(f.name) + "” trên Drive đang trống — chuyển sang dùng text của thư mục.");
         }
-        if(!info().content) throw new Error("Chưa đọc được nội dung từ file “" + f.name + "” trên Drive — xem thông báo ở mục Nội dung sự kiện để biết lỗi của file.");
-        return true;
+        if(!info().content){
+          /* File có nhưng đọc ra trống → cũng dự phòng bằng text thư mục. */
+          if(await autoUseFolderText()) return "folder";
+          throw new Error("Chưa đọc được nội dung từ file “" + f.name + "” trên Drive — xem thông báo ở mục Nội dung sự kiện để biết lỗi của file.");
+        }
+        return "file";
       }
       /* ---- Bước 6: xuất .pptx qua nút tải xuống hiện có (bản xuất được
          giữ lại trong autoLastPptx bởi chính handler của nút đó) ---- */
@@ -6495,8 +6541,20 @@
           /* Bước 1 — nội dung từ Drive */
           autoSetStep(1, "run", "Đang đọc Drive…");
           if(autoCfg.content){
-            await autoLoadContentFromDrive();
-            autoSetStep(1, "done", "Đã lấy: " + (info().name || "nội dung từ Drive"));
+            var how1 = await autoLoadContentFromDrive();
+            if(how1 === "folder") autoSetStep(1, "done", "Dùng text thư mục: " + (info().name || "nội dung từ thư mục"));
+            else autoSetStep(1, "done", "Đã lấy: " + (info().name || "nội dung từ Drive"));
+          } else if(autoCfg.monthFolder){
+            /* Chưa chọn thư mục Nội dung nhưng đã trỏ “Mục cần làm ngay”
+               → lấy text của thư mục đã trỏ làm nội dung. */
+            if(await autoUseFolderText()) autoSetStep(1, "done", "Dùng text thư mục: " + (info().name || "nội dung từ thư mục"));
+            else if(info().content){
+              autoSetStep(1, "done", "Dùng nội dung đang có trong ô Nội dung");
+              log("Workflow tự động: không đọc được thư mục đã trỏ — dùng nội dung đang có sẵn trong ô Nội dung sự kiện.");
+            } else {
+              autoSetStep(1, "err", "Thiếu nội dung");
+              throw new Error("Chưa có nội dung: không đọc được thư mục đã trỏ ở “Mục cần làm ngay”, cũng chưa có nội dung trong ô Nội dung sự kiện.");
+            }
           } else if(info().content){
             autoSetStep(1, "done", "Dùng nội dung đang có trong ô Nội dung");
             log("Workflow tự động: chưa chọn thư mục Nội dung — dùng nội dung đang có sẵn trong ô Nội dung sự kiện.");
