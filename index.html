@@ -665,6 +665,13 @@
       .auto-box.tight .auto-sel{padding:8px 11px;font-size:13.5px}
       .auto-box.tight .auto-row{padding:6px 0}
       .auto-box.tight .auto-note{margin-top:8px}
+      .auto-canva-conn{margin-top:12px;border-top:1px solid var(--line);padding-top:12px}
+      .auto-canva-conn .cv-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+      .auto-canva-conn .cv-head b{font-size:13.5px}
+      .auto-canva-conn .cv-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+      .auto-canva-conn .cv-acct{font-size:12.5px;color:var(--ink2);margin-top:8px;line-height:1.55}
+      .auto-canva-conn .cv-acct b{color:var(--ink)}
+      .auto-canva-conn code{font-size:11.5px;word-break:break-all}
       .auto-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
       .auto-actions .btn{border-color:var(--line2)}
       .auto-actions .btn.big{flex:1;min-width:250px}
@@ -827,6 +834,34 @@
                 <option value="drive">Google Drive — mẫu .pptx</option>
                 <option value="builtin">Mẫu có sẵn trong app</option>
               </select>
+            </div>
+            <div class="auto-canva-conn hidden" id="autoCanvaConn">
+              <div class="cv-head"><b>Kết nối Canva</b><span class="tr-conn hidden" id="cvConnChip"></span></div>
+              <p class="cv-acct hidden" id="cvAccountLine"></p>
+              <div id="cvCredsWrap">
+                <div class="auto-fld">
+                  <label for="cvClientId">Canva Client ID</label>
+                  <input class="auto-sel" id="cvClientId" type="text" autocomplete="off" spellcheck="false" placeholder="OC-…" />
+                </div>
+                <div class="auto-fld">
+                  <label for="cvClientSecret">Canva Client Secret</label>
+                  <input class="auto-sel" id="cvClientSecret" type="password" autocomplete="off" spellcheck="false" placeholder="cnvca…" />
+                </div>
+                <div class="auto-fld">
+                  <label for="cvRedirectInput">Redirect URL khai báo trong Canva Integration</label>
+                  <input class="auto-sel" id="cvRedirectInput" type="text" autocomplete="off" spellcheck="false" />
+                </div>
+                <p class="auto-note">Tạo Integration tại <b>canva.com/developers</b> và khai báo Redirect URL đúng địa chỉ trang app phía trên (bản GitHub Pages) — nhập 1 lần, app ghi nhớ trong trình duyệt này như kết nối Google Drive. Khi kết nối Canva, hãy mở app bằng đúng địa chỉ đó.</p>
+              </div>
+              <div class="auto-fld">
+                <label for="cvTemplateId">Brand Template ID — mẫu có ô ảnh IMG_01… (tùy chọn)</label>
+                <input class="auto-sel" id="cvTemplateId" type="text" autocomplete="off" spellcheck="false" placeholder="Có mẫu thì app tự điền ảnh + chữ vào mẫu" />
+              </div>
+              <div class="cv-btns">
+                <button type="button" class="auto-mini" id="btnCvConnect">Đăng nhập Canva</button>
+                <button type="button" class="auto-mini hidden" id="btnCvDisconnect">Ngắt kết nối</button>
+              </div>
+              <div class="gd-opt-msg" id="cvConnMsg" role="status" aria-live="polite" style="margin-top:8px"></div>
             </div>
             <div class="auto-fld">
               <label for="autoApproval">Kiểm duyệt trước khi xuất file</label>
@@ -6079,6 +6114,344 @@
         if(e.key === "Enter"){ e.preventDefault(); }
       });
 
+      /* ================= KẾT NỐI CANVA (Canva Connect API) =================
+         Kết nối tài khoản Canva của người dùng ngay trong app, lưu cố
+         định trong trình duyệt này giống hệt cách app nối Google Drive:
+         người dùng khai báo Canva Integration (Client ID + Client
+         Secret tạo tại canva.com/developers) 1 lần, bấm “Đăng nhập
+         Canva” → Canva mở cửa sổ cấp quyền (OAuth 2.0 + PKCE, scope
+         asset:write + design:content:write + brandtemplate:content:read
+         + profile:read) → app lưu access/refresh token trong trình
+         duyệt, hết hạn thì tự làm mới bằng refresh token, không hỏi lại.
+         Có token, app gọi thẳng Canva Connect API:
+         - Tải ảnh lên Uploads: POST /rest/v1/assets/upload (kèm poll job).
+         - Tạo thiết kế từ mẫu thương hiệu có ô dữ liệu (IMG_01…):
+           GET /rest/v1/brand-templates/{id}/dataset rồi
+           POST /rest/v1/autofills (kèm poll job) — ảnh + chữ tự điền.
+         - Không có mẫu: POST /rest/v1/designs tạo presentation mới
+           theo chủ đề (API của Canva không chèn ảnh vào thiết kế tạo
+           mới được — ảnh đã nằm sẵn trong Uploads để kéo vào). */
+      var CV_LS = {
+        clientId: "pptapp_canva_client_id_v1",
+        clientSecret: "pptapp_canva_client_secret_v1",
+        templateId: "pptapp_canva_brand_template_v1",
+        redirect: "pptapp_canva_redirect_uri_v1",
+        tokens: "pptapp_canva_tokens_v1",
+        pending: "pptapp_canva_oauth_pending_v1",
+        code: "pptapp_canva_oauth_code_v1"
+      };
+      /* Địa chỉ bản app trên GitHub Pages — nơi user chạy app thật và là
+         Redirect URL khai báo trong Canva Integration. */
+      var CV_DEFAULT_REDIRECT = "https://khoahuynhanh.github.io/ppt-workflow/";
+      var CV_SCOPES = "asset:write design:content:write brandtemplate:content:read profile:read";
+      var cvTokens = null;      /* {a, r, exp, account} — lưu trong trình duyệt như kết nối Drive */
+      var cvConnectBusy = false;
+      try { cvTokens = JSON.parse(trLsGet(CV_LS.tokens) || "null"); } catch(e){ cvTokens = null; }
+      if(!cvTokens || !cvTokens.a) cvTokens = null;
+
+      function cvRedirectUri(){
+        var el = $("cvRedirectInput");
+        return (el ? el.value.trim() : "") || trLsGet(CV_LS.redirect) || CV_DEFAULT_REDIRECT;
+      }
+      function cvCreds(){
+        var idEl = $("cvClientId"), secEl = $("cvClientSecret");
+        return {
+          clientId: idEl ? idEl.value.trim() : (trLsGet(CV_LS.clientId) || ""),
+          clientSecret: secEl ? secEl.value.trim() : (trLsGet(CV_LS.clientSecret) || "")
+        };
+      }
+      function cvTemplateId(){
+        var el = $("cvTemplateId");
+        return (el ? el.value.trim() : "") || trLsGet(CV_LS.templateId) || "";
+      }
+      function cvSaveInputs(){
+        var c = cvCreds();
+        trLsSet(CV_LS.clientId, c.clientId);
+        trLsSet(CV_LS.clientSecret, c.clientSecret);
+        trLsSet(CV_LS.templateId, cvTemplateId());
+        trLsSet(CV_LS.redirect, cvRedirectUri());
+      }
+      function cvSaveTokens(){
+        if(cvTokens) trLsSet(CV_LS.tokens, JSON.stringify(cvTokens));
+        else trLsSet(CV_LS.tokens, "");
+      }
+      function cvSetMsg(kind, text){
+        var m = $("cvConnMsg");
+        if(!m) return;
+        m.className = "gd-opt-msg" + (kind ? " " + kind : "");
+        m.textContent = text || "";
+      }
+      function cvConnected(){ return !!(cvTokens && cvTokens.a); }
+      function cvConnStatus(){
+        if(cvConnected()){
+          return { cls: "ok", html: "<b>Thiết kế Canva AI:</b> đã kết nối Canva" + (cvTokens.account ? " — tài khoản <b>" + esc(cvTokens.account) + "</b>" : "") + ". Khi chạy, app tự tải ảnh lên Uploads và tạo thiết kế PPT ngay trong Canva." };
+        }
+        var c = cvCreds();
+        if(c.clientId && c.clientSecret) return { cls: "warn", html: "<b>Thiết kế Canva AI:</b> đã khai báo thông tin Canva, chưa đăng nhập — bấm “Đăng nhập Canva” ở khối Kết nối Canva bên dưới." };
+        return { cls: "err", html: "<b>Thiết kế Canva AI:</b> chưa kết nối Canva — khai báo + đăng nhập ở khối Kết nối Canva bên dưới để app tự tải ảnh lên và tạo thiết kế." };
+      }
+      function renderCvConn(){
+        var chip = $("cvConnChip");
+        if(chip){
+          if(cvConnected()){
+            chip.className = "tr-conn";
+            chip.textContent = "Đã kết nối" + (cvTokens.account ? ": " + cvTokens.account : "");
+          } else {
+            chip.className = "tr-conn warn";
+            chip.textContent = "Chưa kết nối";
+          }
+        }
+        var idEl = $("cvClientId"), secEl = $("cvClientSecret"), tplEl = $("cvTemplateId");
+        if(idEl && document.activeElement !== idEl) idEl.value = trLsGet(CV_LS.clientId) || "";
+        if(secEl && document.activeElement !== secEl) secEl.value = trLsGet(CV_LS.clientSecret) || "";
+        if(tplEl && document.activeElement !== tplEl) tplEl.value = trLsGet(CV_LS.templateId) || "";
+        var ru = $("cvRedirectInput"); if(ru && document.activeElement !== ru) ru.value = trLsGet(CV_LS.redirect) || CV_DEFAULT_REDIRECT;
+        var credsWrap = $("cvCredsWrap"); if(credsWrap) credsWrap.classList.toggle("hidden", cvConnected());
+        var btnC = $("btnCvConnect"); if(btnC) btnC.textContent = cvConnected() ? "Đăng nhập lại Canva" : "Đăng nhập Canva";
+        var btnD = $("btnCvDisconnect"); if(btnD) btnD.classList.toggle("hidden", !cvConnected());
+        var acct = $("cvAccountLine");
+        if(acct){
+          if(cvConnected()){
+            acct.classList.remove("hidden");
+            acct.innerHTML = "Đang kết nối tài khoản <b>" + esc(cvTokens.account || "Canva") + "</b> — ảnh sẽ tải thẳng lên Uploads của tài khoản này và thiết kế PPT được tạo ngay trong Canva.";
+          } else acct.classList.add("hidden");
+        }
+      }
+      /* ---- OAuth PKCE: mã ngẫu nhiên + challenge SHA-256 ---- */
+      function cvRandStr(len){
+        var arr = new Uint8Array(len);
+        if(window.crypto && crypto.getRandomValues) crypto.getRandomValues(arr);
+        else for(var j = 0; j < len; j++) arr[j] = Math.floor(Math.random() * 256);
+        var s = "";
+        for(var i = 0; i < arr.length; i++) s += ("0" + arr[i].toString(16)).slice(-2);
+        return s;
+      }
+      function cvB64Url(bytes){
+        var s = "";
+        bytes.forEach(function(b){ s += String.fromCharCode(b); });
+        return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      }
+      async function cvPkceChallenge(verifier){
+        var digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+        return cvB64Url(new Uint8Array(digest));
+      }
+      function cvB64Utf8(str){ return btoa(unescape(encodeURIComponent(str))); }
+      /* Cửa sổ cấp quyền Canva quay lại đúng trang app kèm ?code=&state=:
+         nhận diện lượt quay lại đó, cất code vào localStorage cho cửa sổ
+         chính đang chờ, rồi tự đóng cửa sổ cấp quyền. */
+      function cvCaptureOAuthReturn(){
+        try {
+          var q = new URLSearchParams(location.search || "");
+          var code = q.get("code"), st = q.get("state");
+          if(!code || !st) return;
+          var pend = null;
+          try { pend = JSON.parse(trLsGet(CV_LS.pending) || "null"); } catch(e){}
+          if(!pend || pend.state !== st) return;
+          trLsSet(CV_LS.code, JSON.stringify({ code: code, ts: Date.now() }));
+          try { history.replaceState(null, "", location.pathname); } catch(e){}
+          if(window.opener){ try { window.close(); } catch(e){} }
+        } catch(e){}
+      }
+      cvCaptureOAuthReturn();
+      /* ---- Token: đổi code / làm mới bằng refresh token ---- */
+      async function cvTokenRequest(params){
+        var c = cvCreds();
+        var res = await fetch("https://api.canva.com/rest/v1/oauth/token", {
+          method: "POST",
+          headers: {
+            "Authorization": "Basic " + btoa(c.clientId + ":" + c.clientSecret),
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          body: new URLSearchParams(params).toString()
+        });
+        var data = null;
+        try { data = await res.json(); } catch(e){}
+        if(!res.ok || !data || !data.access_token){
+          var mm = (data && (data.error_description || data.error)) || ("HTTP " + res.status);
+          throw new Error("Canva không cấp được token: " + mm);
+        }
+        cvTokens = {
+          a: data.access_token,
+          r: data.refresh_token || (cvTokens && cvTokens.r ? cvTokens.r : ""),
+          exp: Date.now() + (Number(data.expires_in) || 3600) * 1000,
+          account: (cvTokens && cvTokens.account) || ""
+        };
+        cvSaveTokens();
+        return cvTokens;
+      }
+      async function cvRefresh(){
+        if(!cvTokens || !cvTokens.r) throw new Error("Phiên Canva đã hết hạn — bấm “Đăng nhập Canva” lại ở khối Kết nối Canva.");
+        await cvTokenRequest({ grant_type: "refresh_token", refresh_token: cvTokens.r });
+      }
+      async function cvEnsureToken(){
+        if(!cvConnected()) throw new Error("Chưa kết nối Canva — khai báo Canva Integration và bấm “Đăng nhập Canva” ở khối Kết nối Canva (chọn nguồn thiết kế “Canva — AI thiết kế” để hiện khối này) trước khi chạy.");
+        if(cvTokens.exp && cvTokens.exp < Date.now() + 30000) await cvRefresh();
+        return cvTokens.a;
+      }
+      /* Gọi Canva Connect API kèm Bearer; gặp 401 thì làm mới token 1 lần rồi thử lại. */
+      async function cvApi(path, opts, retry){
+        var token = await cvEnsureToken();
+        opts = opts || {};
+        var headers = {};
+        if(opts.headers) for(var k in opts.headers) headers[k] = opts.headers[k];
+        headers["Authorization"] = "Bearer " + token;
+        var res = await fetch("https://api.canva.com/rest/v1" + path, { method: opts.method || "GET", headers: headers, body: opts.body });
+        if(res.status === 401 && !retry){
+          try { await cvRefresh(); } catch(e){ throw new Error("Phiên Canva đã hết hạn — bấm “Đăng nhập Canva” lại ở khối Kết nối Canva."); }
+          return cvApi(path, opts, true);
+        }
+        var data = null;
+        try { data = await res.json(); } catch(e){}
+        if(!res.ok){
+          var mm = (data && data.error && (data.error.message || data.error.code)) || (data && data.message) || ("HTTP " + res.status);
+          throw new Error("Canva API báo lỗi: " + mm);
+        }
+        return data || {};
+      }
+      async function cvFetchProfile(){
+        try {
+          var d = await cvApi("/users/me", { method: "GET" });
+          var name = (d && d.user && (d.user.display_name || d.user.id)) || "";
+          if(name && cvTokens){ cvTokens.account = name; cvSaveTokens(); }
+        } catch(e){ /* không lấy được tên tài khoản vẫn dùng được kết nối */ }
+      }
+      /* ---- Đăng nhập Canva: mở cửa sổ cấp quyền, chờ code quay lại ---- */
+      async function cvConnect(){
+        if(cvConnectBusy) return;
+        cvSaveInputs();
+        var c = cvCreds();
+        if(!c.clientId || !c.clientSecret){
+          cvSetMsg("err", "Chưa khai báo đủ Canva Client ID + Client Secret — tạo Integration tại canva.com/developers rồi dán vào 2 ô phía trên.");
+          return;
+        }
+        cvConnectBusy = true;
+        try {
+          var verifier = cvRandStr(48);
+          var challenge = await cvPkceChallenge(verifier);
+          var oauthState = cvRandStr(16);
+          trLsSet(CV_LS.pending, JSON.stringify({ state: oauthState, verifier: verifier, ts: Date.now() }));
+          trLsSet(CV_LS.code, "");
+          var url = "https://www.canva.com/api/oauth/authorize?response_type=code" +
+            "&client_id=" + encodeURIComponent(c.clientId) +
+            "&redirect_uri=" + encodeURIComponent(cvRedirectUri()) +
+            "&scope=" + encodeURIComponent(CV_SCOPES) +
+            "&code_challenge=" + encodeURIComponent(challenge) +
+            "&code_challenge_method=s256" +
+            "&state=" + encodeURIComponent(oauthState);
+          var pop = null;
+          try { pop = window.open(url, "canvaOAuth", "width=640,height=780"); } catch(e){}
+          if(!pop){
+            cvSetMsg("err", "Trình duyệt đã chặn cửa sổ đăng nhập Canva — cho phép cửa sổ bật lên (popup) cho trang này rồi bấm lại.");
+            return;
+          }
+          cvSetMsg("", "Đã mở cửa sổ Canva — chọn đúng tài khoản và bấm cho phép, app sẽ tự hoàn tất kết nối…");
+          var code = "";
+          for(var i = 0; i < 150 && !code; i++){
+            await wait(800);
+            var raw = trLsGet(CV_LS.code);
+            if(raw){ try { code = (JSON.parse(raw) || {}).code || ""; } catch(e){} }
+            if(!code && pop.closed) break;
+          }
+          trLsSet(CV_LS.code, "");
+          if(!code) throw new Error("Chưa nhận được mã cấp quyền từ Canva — cửa sổ đăng nhập có thể đã bị đóng giữa chừng. Bấm “Đăng nhập Canva” lại và bấm cho phép tới cuối.");
+          var pend = null;
+          try { pend = JSON.parse(trLsGet(CV_LS.pending) || "null"); } catch(e){}
+          trLsSet(CV_LS.pending, "");
+          await cvTokenRequest({ grant_type: "authorization_code", code: code, redirect_uri: cvRedirectUri(), code_verifier: pend && pend.verifier ? pend.verifier : "" });
+          await cvFetchProfile();
+          renderCvConn();
+          renderAutoHub();
+          cvSetMsg("ok", "Đã kết nối Canva" + (cvTokens && cvTokens.account ? " — tài khoản " + cvTokens.account : "") + ". Từ giờ app tự tải ảnh lên Uploads và tạo thiết kế PPT trong Canva, không cần thao tác tay.");
+          log('Đã kết nối Canva<span class="ok">' + (cvTokens && cvTokens.account ? " — tài khoản " + esc(cvTokens.account) : "") + '</span>: khi chọn “Canva — AI thiết kế”, app tự tải ảnh lên Uploads + tạo thiết kế PPT ngay trong Canva.');
+        } catch(e){
+          cvSetMsg("err", e && e.message ? e.message : "Kết nối Canva thất bại.");
+        } finally {
+          cvConnectBusy = false;
+        }
+      }
+      function cvDisconnect(){
+        cvTokens = null;
+        cvSaveTokens();
+        trLsSet(CV_LS.pending, "");
+        trLsSet(CV_LS.code, "");
+        renderCvConn();
+        renderAutoHub();
+        cvSetMsg("ok", "Đã ngắt kết nối Canva trong trình duyệt này (Client ID/Secret vẫn giữ để lần sau đăng nhập nhanh).");
+        log("Đã ngắt kết nối Canva.");
+      }
+      /* ---- Tải 1 ảnh lên Uploads của Canva (tạo asset, chờ job xong) ---- */
+      async function cvUploadAsset(blob, name){
+        var meta = JSON.stringify({ name_base64: cvB64Utf8(name) });
+        var data = await cvApi("/assets/upload", { method: "POST", headers: { "Content-Type": "application/octet-stream", "Asset-Upload-Metadata": meta }, body: blob });
+        var job = data && data.job;
+        if(!job || !job.id) throw new Error("Canva không nhận được file “" + name + "”.");
+        if(job.status === "success" && job.asset) return job.asset;
+        for(var i = 0; i < 60; i++){
+          await wait(1500);
+          var d2 = await cvApi("/assets/upload-jobs/" + encodeURIComponent(job.id), { method: "GET" });
+          var j2 = d2 && d2.job;
+          if(!j2) break;
+          if(j2.status === "success") return j2.asset || {};
+          if(j2.status === "failed") throw new Error("Canva xử lý ảnh “" + name + "” thất bại" + (j2.error && j2.error.message ? ": " + j2.error.message : "") + ".");
+        }
+        throw new Error("Canva xử lý ảnh “" + name + "” quá lâu — kiểm tra lại trong mục Uploads của Canva.");
+      }
+      /* ---- Tạo thiết kế mới (presentation) theo chủ đề ---- */
+      async function cvCreateDesign(title){
+        var data = await cvApi("/designs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ design_type: { type: "preset", name: "presentation" }, title: title || "Bài thuyết trình" })
+        });
+        var d = data && data.design;
+        if(!d || !d.id) throw new Error("Canva không tạo được thiết kế mới.");
+        return d;
+      }
+      /* ---- Tạo thiết kế bằng autofill vào Brand Template (điền ô dữ liệu) ---- */
+      async function cvAutofillDesign(templateId, title, data){
+        var res = await cvApi("/autofills", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ brand_template_id: templateId, title: title || "Bài thuyết trình", data: data })
+        });
+        var job = res && res.job;
+        if(!job || !job.id) throw new Error("Canva không nhận được yêu cầu điền mẫu.");
+        for(var i = 0; i < 60; i++){
+          if(job.status === "success" && job.result && job.result.design) return job.result.design;
+          if(job.status === "failed") break;
+          await wait(1500);
+          var d2 = await cvApi("/autofills/" + encodeURIComponent(job.id), { method: "GET" });
+          job = (d2 && d2.job) || job;
+        }
+        if(job.status === "success" && job.result && job.result.design) return job.result.design;
+        throw new Error("Canva điền mẫu thất bại" + (job.error && job.error.message ? ": " + job.error.message : "") + ".");
+      }
+      /* Ghép dữ liệu autofill từ dataset của mẫu: ô ảnh (type image, vd
+         IMG_01…) nhận asset đã tải lên theo thứ tự; ô chữ nhận tiêu đề
+         sự kiện + các đoạn nội dung theo thứ tự. */
+      function cvBuildAutofillData(dataset, assetIds, title, content){
+        var imgFields = [], txtFields = [];
+        Object.keys(dataset || {}).forEach(function(k){
+          var f = dataset[k];
+          if(!f) return;
+          if(f.type === "image") imgFields.push(k);
+          else if(f.type === "text") txtFields.push(k);
+        });
+        imgFields.sort(); txtFields.sort();
+        var data = {};
+        imgFields.forEach(function(k, i){ if(assetIds[i]) data[k] = { type: "image", asset_id: assetIds[i] }; });
+        var paras = String(content || "").split(/\n+/).map(function(s){ return s.trim(); }).filter(Boolean);
+        txtFields.forEach(function(k, i){
+          if(/title|heading|tieu/i.test(k) || i === 0){
+            if(title) data[k] = { type: "text", text: title };
+          } else {
+            var p = paras[i - 1] || paras[0] || "";
+            if(p) data[k] = { type: "text", text: p.slice(0, 900) };
+          }
+        });
+        return { data: data, imgFields: imgFields.length, filledImgs: Math.min(imgFields.length, assetIds.length) };
+      }
+
       /* ================= WORKFLOW TỰ ĐỘNG A→Z (HUB) =================
          Luồng khép kín đúng yêu cầu:
          (1) Nội dung text + ảnh + mẫu PPT đã nằm sẵn trên Google Drive
@@ -6260,7 +6633,8 @@
         else if(trConnState[m] && trConnState[m].status === "err") rows += autoConnRow("err", "<b>AI xử lý:</b> " + esc(trMethodName(m)) + " — lỗi kết nối: " + esc(trConnState[m].detail || ""));
         else rows += autoConnRow("warn", "<b>AI xử lý:</b> " + esc(trMethodName(m)) + " — đã có key, chưa kiểm tra.");
         if(autoCfg.templateSource === "canvaai"){
-          rows += autoConnRow("ok", "<b>Thiết kế Canva AI:</b> khi chạy, app gói các ảnh đã chọn + chủ đề nội dung thành 1 file ZIP rồi mở Canva để AI tự thiết kế theo chủ đề.");
+          var cvs = cvConnStatus();
+          rows += autoConnRow(cvs.cls, cvs.html);
         } else if(autoCfg.templateSource === "canva"){
           if(canvaState.selected) rows += autoConnRow("ok", "<b>Thiết kế Canva:</b> mẫu “" + esc((TEMPLATES[state.template] || {}).name || canvaState.selected) + "”.");
           else rows += autoConnRow("warn", "<b>Thiết kế Canva:</b> chưa chọn mẫu — app dùng mẫu mặc định.");
@@ -6273,6 +6647,9 @@
         rows += autoConnRow(chosen === 4 ? "ok" : "warn", "<b>Thư mục Drive:</b> đã khai báo " + chosen + "/4.");
         if(autoLastPptx) rows += autoConnRow("ok", "<b>File sẵn sàng:</b> “" + esc(autoLastPptx.name) + "”" + (autoLastUpload ? " — đã lên Drive." : " — chưa tải lên Drive."));
         var cn = $("autoConns"); if(cn) cn.innerHTML = rows;
+        /* Khối Kết nối Canva chỉ hiện khi nguồn thiết kế là “Canva — AI thiết kế” */
+        var cc = $("autoCanvaConn"); if(cc) cc.classList.toggle("hidden", autoCfg.templateSource !== "canvaai");
+        renderCvConn();
         /* --- đồng bộ các ô chọn theo cấu hình đã lưu --- */
         var eng = $("autoEngine"); if(eng) eng.value = getTranslateMethod();
         var ts2 = $("autoTemplateSource"); if(ts2) ts2.value = autoCfg.templateSource;
@@ -6530,14 +6907,14 @@
         log('Workflow tự động: đã tải file <span class="ok">“' + esc(autoLastUpload.name) + '”</span> lên thư mục Đích “' + esc(autoCfg.out.name || "") + '” trên Google Drive.');
         return autoLastUpload;
       }
-      /* ---- Nguồn “Canva — AI thiết kế”: bàn giao cho Canva AI ----
-         App gói toàn bộ ảnh đã chọn (state.images sau bước lọc) + bản chủ
-         đề nội dung thành 1 file ZIP tải xuống máy, rồi mở Canva ở tab
-         mới: người dùng kéo ZIP vào mục Uploads của Canva để tải ảnh lên,
-         Canva AI tự thiết kế PPT theo chủ đề trong file chu-de-thiet-ke.txt
-         kèm trong ZIP. Trang này không có kết nối API tới tài khoản Canva
-         (xem ghi chú ở panel Canva) nên không đẩy thẳng file vào Canva
-         được — ZIP là gói bàn giao ảnh + chủ đề cho Canva. */
+      /* ---- Nguồn “Canva — AI thiết kế”: toàn trình trong Canva ----
+         App dùng kết nối Canva đã lưu (module KẾT NỐI CANVA ở trên) để
+         đẩy thẳng từng ảnh đã chọn (state.images sau bước lọc) lên
+         Uploads của tài khoản Canva qua Canva Connect API — không gói
+         ZIP, không thao tác tay. Sau đó app tạo luôn thiết kế PPT
+         trong Canva: có Brand Template ID có ô dữ liệu ảnh thì autofill
+         ảnh + chữ vào mẫu; không có thì tạo presentation mới theo chủ
+         đề và báo rõ ảnh chưa tự chèn được vào thiết kế. */
       function autoDownloadBlob(blob, name){
         var url = URL.createObjectURL(blob);
         var a = document.createElement("a");
@@ -6568,47 +6945,78 @@
         return "jpg";
       }
       async function autoCanvaAiDesign(){
-        autoSetStep(3, "run", "Đang soạn chủ đề cho Canva AI…");
+        autoSetStep(3, "run", "Đang soạn nội dung cho Canva…");
         var inf = info();
         var topic = (inf.name || "").trim();
-        var brief = "Chủ đề thiết kế PPT: " + (topic || "theo nội dung sự kiện bên dưới") +
-          "\nSố ảnh đính kèm: " + state.images.length + " ảnh (đã được AI lọc đẹp, bỏ ảnh trùng)." +
-          "\n\n===== NỘI DUNG SỰ KIỆN =====\n" + (inf.content || "");
+        var title = topic || "Bài thuyết trình sự kiện";
         autoSetStep(3, "done", topic ? "Chủ đề: " + topic : "Theo nội dung sự kiện");
-        log("Workflow tự động: nguồn thiết kế = <b>Canva — AI thiết kế</b> — chủ đề: “" + esc(topic || "theo nội dung sự kiện") + "”.");
-        autoSetStep(4, "run", "Đang gói " + state.images.length + " ảnh để tải lên Canva…");
-        if(typeof JSZip === "undefined"){ try { await window.ensureLibs(); } catch(e){} }
-        if(typeof JSZip === "undefined") throw new Error("Chưa tải được thư viện nén file — kiểm tra kết nối mạng rồi chạy lại.");
-        var zip = new JSZip();
-        zip.file("chu-de-thiet-ke.txt", brief);
-        var packed = 0;
+        log("Workflow tự động: nguồn thiết kế = <b>Canva — AI thiết kế</b> — chủ đề: “" + esc(title) + "”.");
+        /* Bắt buộc đã kết nối Canva: chưa kết nối thì dừng ngay và chỉ
+           đúng chỗ kết nối — không gói ZIP, không bước tay nào. */
+        await cvEnsureToken();
+        /* Bước 4a — đẩy thẳng từng ảnh đã chọn lên Uploads của Canva */
+        autoSetStep(4, "run", "Đang tải ảnh lên Canva…");
+        var assetIds = [], upOk = 0, upFail = 0;
         for(var i = 0; i < state.images.length; i++){
           var im = state.images[i];
+          autoSetStep(4, "run", "Đang tải ảnh " + (i + 1) + "/" + state.images.length + " lên Canva…");
           var blob = await autoUrlToBlob(im.dataUrl);
-          if(!blob) continue;
+          if(!blob){ upFail++; continue; }
           var base = String(im.name || ("anh-" + (i + 1))).replace(/\.[a-z0-9]{3,4}$/i, "").replace(/[\\/:*?"<>|]+/g, "-");
           var num = String(i + 1); if(num.length < 2) num = "0" + num;
-          zip.file(num + "-" + base + "." + autoImgExt(im.name, blob), blob);
-          packed++;
+          try {
+            var asset = await cvUploadAsset(blob, num + "-" + base + "." + autoImgExt(im.name, blob));
+            if(asset && asset.id){ assetIds.push(asset.id); upOk++; }
+            else upFail++;
+          } catch(e){
+            upFail++;
+            log('<span class="err">Tải ảnh “' + esc(im.name || "") + '” lên Canva lỗi: ' + esc(e && e.message ? e.message : "lỗi không xác định") + '</span>', "err");
+          }
         }
-        if(!packed) throw new Error("Không đọc được dữ liệu ảnh nào để bàn giao cho Canva — quét lại ảnh rồi chạy lại.");
-        var zipBlob = await zip.generateAsync({ type: "blob" });
-        autoDownloadBlob(zipBlob, "anh-cho-canva-ai.zip");
-        var canvaUrl = (canvaState.link && isCanvaLink(canvaState.link)) ? canvaState.link : "https://www.canva.com/";
-        try { window.open(canvaUrl, "_blank"); } catch(e){}
-        autoSetStep(4, "done", "Đã gói " + packed + " ảnh + mở Canva");
-        autoSetStep(5, "warn", "Canva AI thiết kế tiếp");
-        autoSetStep(6, "warn", "Xuất file ngay trên Canva");
-        autoSetStep(7, "warn", "Tải từ Canva về sau");
-        autoSetBadge("done", "Đã bàn giao cho Canva AI");
-        autoSetMsg("ok", "Đã bàn giao cho <b>Canva AI</b>: <b>" + packed + " ảnh</b> đã chọn + file chủ đề <b>chu-de-thiet-ke.txt</b> đã gói trong <b>“anh-cho-canva-ai.zip”</b> và tải xuống máy, Canva cũng đã mở ở tab mới. Trong Canva: vào <b>Uploads</b>, kéo file ZIP vào để tải ảnh lên, rồi dùng <b>Canva AI / Magic Design</b> với chủ đề trong file .txt — AI sẽ tự thiết kế PPT theo nội dung. Thiết kế xong, xuất .pptx từ Canva và tải vào thư mục Đích như bình thường.");
-        log('<span class="iter">══ Workflow tự động: đã bàn giao ' + packed + ' ảnh + chủ đề cho Canva AI (file anh-cho-canva-ai.zip) ══</span>');
+        if(!upOk) throw new Error("Chưa tải được ảnh nào lên Canva — kiểm tra kết nối Canva rồi chạy lại.");
+        log("Workflow tự động: đã tải <b>" + upOk + " ảnh</b> thẳng lên Uploads của Canva" + (upFail ? " (" + upFail + " ảnh lỗi — xem nhật ký)" : "") + ".");
+        /* Bước 4b — tạo luôn thiết kế PPT trong Canva: có Brand Template
+           có ô dữ liệu ảnh → autofill ảnh + chữ vào mẫu; không có →
+           tạo presentation mới theo chủ đề. */
+        autoSetStep(4, "run", "Đang tạo thiết kế PPT trong Canva…");
+        var design = null, viaTemplate = false, filledImgs = 0, imgFields = 0, tplNote = "";
+        var tplId = cvTemplateId();
+        if(tplId){
+          try {
+            var ds = await cvApi("/brand-templates/" + encodeURIComponent(tplId) + "/dataset", { method: "GET" });
+            var built = cvBuildAutofillData(ds && ds.dataset, assetIds, title, inf.content || "");
+            imgFields = built.imgFields;
+            if(imgFields > 0){
+              design = await cvAutofillDesign(tplId, title, built.data);
+              viaTemplate = true;
+              filledImgs = built.filledImgs;
+            } else {
+              tplNote = "Mẫu Canva đã khai báo không có ô dữ liệu ảnh nào nên app tạo thiết kế mới theo chủ đề thay vì điền mẫu.";
+            }
+          } catch(e){
+            tplNote = "Không dùng được mẫu Canva đã khai báo (" + (e && e.message ? e.message : "lỗi không xác định") + ") nên app tạo thiết kế mới theo chủ đề.";
+          }
+        }
+        if(!design) design = await cvCreateDesign(title);
+        var editUrl = (design.urls && (design.urls.edit_url || design.urls.view_url)) || "https://www.canva.com/";
+        autoSetStep(4, "done", viaTemplate ? "Đã tạo thiết kế trong Canva từ mẫu" : "Đã tạo thiết kế mới trong Canva");
+        autoSetStep(5, "warn", "Mở link thiết kế để duyệt");
+        autoSetStep(6, "warn", "Xuất .pptx ngay trong Canva khi cần");
+        autoSetStep(7, "warn", "Thiết kế nằm trên Canva");
+        autoSetBadge("done", "Đã tạo xong PPT trong Canva");
+        var imgNote = viaTemplate
+          ? "App đã tự điền <b>" + filledImgs + "/" + imgFields + " ô ảnh</b> của mẫu bằng ảnh vừa tải lên" + (assetIds.length > filledImgs ? " (còn " + (assetIds.length - filledImgs) + " ảnh nằm trong Uploads — mẫu không còn ô ảnh trống)" : "") + " và điền chữ theo nội dung sự kiện."
+          : "Ảnh đã nằm trong <b>Uploads</b> của Canva nhưng <b>chưa tự chèn được vào thiết kế</b> — Canva API không chèn ảnh vào thiết kế tạo mới; muốn app tự điền ảnh vào đúng ô, khai báo Brand Template ID có ô ảnh IMG_01… ở khối Kết nối Canva. " + (tplNote ? esc(tplNote) + " " : "");
+        autoSetMsg("ok", "Hoàn thành trong <b>Canva</b>: đã tải <b>" + upOk + " ảnh</b> lên Uploads" + (upFail ? " (" + upFail + " ảnh lỗi)" : "") + " và tạo xong thiết kế <b>“" + esc(title) + "”</b>. " + imgNote + " <a href=\"" + esc(editUrl) + "\" target=\"_blank\" rel=\"noopener\">Mở thiết kế trong Canva</a>");
+        log('<span class="iter">══ Workflow tự động: đã tải ' + upOk + ' ảnh lên Canva và tạo thiết kế “' + esc(title) + '” (' + (viaTemplate ? "tự điền vào mẫu" : "thiết kế mới theo chủ đề") + ') ══</span>');
+        var briefTxt = "Chủ đề thiết kế PPT: " + title + "\n\n" + (inf.content || "");
         notifyDone({
           kind: "ok",
-          title: "Đã gói ảnh + mở Canva — AI thiết kế tiếp trên Canva",
-          body: packed + " ảnh đã chọn nằm trong file “anh-cho-canva-ai.zip” vừa tải xuống, kèm file chủ đề chu-de-thiet-ke.txt. Kéo ZIP vào mục Uploads trên Canva rồi để Canva AI thiết kế theo chủ đề đó.",
+          title: "Đã tạo xong PPT trong Canva",
+          body: "Đã tải " + upOk + " ảnh lên Uploads và tạo thiết kế “" + esc(title) + "” ngay trong tài khoản Canva của bạn" + (viaTemplate ? " — ảnh + chữ đã tự điền vào mẫu." : " — ảnh chưa tự chèn vào thiết kế (xem thông báo ở hub)."),
           actions: [
-            { label: "Mở Canva", fn: function(){ window.open(canvaUrl, "_blank"); } }
+            { label: "Mở thiết kế Canva", fn: function(){ window.open(editUrl, "_blank"); } },
+            { label: "Sao chép chủ đề", fn: function(){ try { if(navigator.clipboard) navigator.clipboard.writeText(briefTxt); } catch(e){} } }
           ]
         });
       }
@@ -6948,6 +7356,14 @@
         if(autoCfg.templateSource === "drive") setGdSource("ppt", "drive");
         renderAutoHub();
       });
+      /* ---- Kết nối Canva: gõ là lưu (như kết nối Google), đăng nhập / ngắt kết nối ---- */
+      ["cvClientId","cvClientSecret","cvTemplateId","cvRedirectInput"].forEach(function(id){
+        var el = $(id);
+        if(el) el.addEventListener("input", function(){ cvSaveInputs(); });
+      });
+      if($("btnCvConnect")) $("btnCvConnect").addEventListener("click", function(){ cvConnect(); });
+      if($("btnCvDisconnect")) $("btnCvDisconnect").addEventListener("click", function(){ cvDisconnect(); });
+      renderCvConn();
       if($("autoApproval")) $("autoApproval").addEventListener("change", function(e){
         autoCfg.approval = e.target.value;
         autoSaveCfg();
