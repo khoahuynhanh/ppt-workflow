@@ -800,7 +800,7 @@
               <button type="button" class="auto-mini" id="btnAutoPickOut">Chọn</button>
             </div>
             <div class="auto-row">
-              <div class="lb">Mục cần làm ngay</div>
+              <div class="lb">Mục cần làm ngay<b id="autoFolderMonth">Chưa chọn</b></div>
               <button type="button" class="auto-mini" id="btnAutoPickMonthFolder">Chọn</button>
               <button type="button" class="auto-mini hidden" id="btnAutoClearMonthFolder">Bỏ trỏ</button>
             </div>
@@ -6242,7 +6242,7 @@
         var fi = $("autoFolderImg"); if(fi) fi.textContent = autoFolderLabel(gdSavedFolders.img, "Chưa chọn");
         var fp = $("autoFolderPpt"); if(fp) fp.textContent = autoFolderLabel(gdSavedFolders.ppt, "Chưa chọn");
         var fo = $("autoFolderOut"); if(fo) fo.textContent = autoFolderLabel(autoCfg.out, "Chưa chọn");
-        var fm = $("autoFolderMonth"); if(fm) fm.textContent = autoFolderLabel(autoCfg.monthFolder, "Chưa trỏ — chạy với thư mục Ảnh & Nội dung đã chọn");
+        var fm = $("autoFolderMonth"); if(fm) fm.textContent = autoFolderLabel(autoCfg.monthFolder, "Chưa chọn");
         var cm = $("btnAutoClearMonthFolder"); if(cm) cm.classList.toggle("hidden", !autoCfg.monthFolder);
         /* --- trạng thái kết nối thật --- */
         var rows = "";
