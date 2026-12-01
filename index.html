@@ -6642,16 +6642,20 @@
          Đúng tài liệu Canva (Create design import job): POST
          /rest/v1/imports nhận body là BYTES THÔ của file với
          Content-Type: application/octet-stream; thông tin import đi
-         qua header Import-Metadata dạng JSON {title, mime_type}.
-         Gửi Content-Type là MIME của .pptx (bản cũ) hoặc metadata
-         kiểu name_base64 của asset-upload thì Canva trả HTTP 415
+         qua header Import-Metadata dạng JSON
+         {title_base64, mime_type} — tiêu đề BẮT BUỘC mã hoá Base64
+         trong trường title_base64 (tối đa 50 ký tự trước khi mã hoá);
+         gửi trường "title" thuần thì Canva trả lỗi
+         "Invalid upload metadata header". Gửi Content-Type là MIME
+         của .pptx (bản cũ) hoặc metadata kiểu name_base64 của
+         asset-upload thì Canva trả HTTP 415
          (Unsupported Media Type) và workflow dừng. Poll GET
          /rest/v1/imports/{id} tới khi job xong → job.result.designs[0]
          là thiết kế Canva thật, mở ra sửa được ngay. Cần scope
          design:content:write — đã có sẵn trong CV_SCOPES. */
       async function cvImportDesign(blob, title){
-        var cleanTitle = String(title || "Bài thuyết trình").replace(/[\\/:*?"<>|]+/g, "-").trim() || "Bài thuyết trình";
-        var meta = JSON.stringify({ title: cleanTitle, mime_type: "application/vnd.openxmlformats-officedocument.presentationml.presentation" });
+        var cleanTitle = (String(title || "Bài thuyết trình").replace(/[\\/:*?"<>|]+/g, "-").trim() || "Bài thuyết trình").slice(0, 50);
+        var meta = JSON.stringify({ title_base64: cvB64Utf8(cleanTitle), mime_type: "application/vnd.openxmlformats-officedocument.presentationml.presentation" });
         var body = blob && blob.type === "application/octet-stream" ? blob : new Blob([blob], { type: "application/octet-stream" });
         var data = await cvApi("/imports", {
           method: "POST",
