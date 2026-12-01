@@ -6151,8 +6151,9 @@
          người dùng khai báo Canva Integration (Client ID + Client
          Secret tạo tại canva.com/developers) 1 lần, bấm “Đăng nhập
          Canva” → Canva mở cửa sổ cấp quyền (OAuth 2.0 + PKCE, scope
-         asset:write + design:content:write + brandtemplate:content:read
-         + profile:read) → app lưu access/refresh token trong trình
+         asset:read + asset:write + design:content:write
+         + brandtemplate:content:read + profile:read) → app lưu
+         access/refresh token trong trình
          duyệt, hết hạn thì tự làm mới bằng refresh token, không hỏi lại.
          Có token, app gọi thẳng Canva Connect API:
          - Tải ảnh lên Uploads: POST /rest/v1/asset-uploads
@@ -6175,7 +6176,7 @@
       /* Địa chỉ bản app trên GitHub Pages — nơi user chạy app thật và là
          Redirect URL khai báo trong Canva Integration. */
       var CV_DEFAULT_REDIRECT = "https://khoahuynhanh.github.io/ppt-workflow/";
-      var CV_SCOPES = "asset:write design:content:write brandtemplate:content:read profile:read";
+      var CV_SCOPES = "asset:read asset:write design:content:write brandtemplate:content:read profile:read";
       var cvTokens = null;      /* {a, r, exp, account} — lưu trong trình duyệt như kết nối Drive */
       var cvConnectBusy = false;
       try { cvTokens = JSON.parse(trLsGet(CV_LS.tokens) || "null"); } catch(e){ cvTokens = null; }
