@@ -6639,19 +6639,24 @@
         throw new Error("Canva điền mẫu thất bại" + (job.error && job.error.message ? ": " + job.error.message : "") + ".");
       }
       /* ---- Import file .pptx hoàn chỉnh vào Canva (tạo thiết kế thật) ----
-         POST /rest/v1/imports gửi thẳng bytes của file .pptx app đã dựng
-         (đủ slide / ảnh / chữ) kèm header Import-Metadata (tên file mã
-         hoá base64), Content-Type đúng của .pptx; poll GET
+         Đúng tài liệu Canva (Create design import job): POST
+         /rest/v1/imports nhận body là BYTES THÔ của file với
+         Content-Type: application/octet-stream; thông tin import đi
+         qua header Import-Metadata dạng JSON {title, mime_type}.
+         Gửi Content-Type là MIME của .pptx (bản cũ) hoặc metadata
+         kiểu name_base64 của asset-upload thì Canva trả HTTP 415
+         (Unsupported Media Type) và workflow dừng. Poll GET
          /rest/v1/imports/{id} tới khi job xong → job.result.designs[0]
          là thiết kế Canva thật, mở ra sửa được ngay. Cần scope
          design:content:write — đã có sẵn trong CV_SCOPES. */
       async function cvImportDesign(blob, title){
-        var fname = String(title || "Bai-thuyet-trinh").replace(/[\\/:*?"<>|]+/g, "-") + ".pptx";
-        var meta = JSON.stringify({ name_base64: cvB64Utf8(fname) });
+        var cleanTitle = String(title || "Bài thuyết trình").replace(/[\\/:*?"<>|]+/g, "-").trim() || "Bài thuyết trình";
+        var meta = JSON.stringify({ title: cleanTitle, mime_type: "application/vnd.openxmlformats-officedocument.presentationml.presentation" });
+        var body = blob && blob.type === "application/octet-stream" ? blob : new Blob([blob], { type: "application/octet-stream" });
         var data = await cvApi("/imports", {
           method: "POST",
-          headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.presentationml.presentation", "Import-Metadata": meta },
-          body: blob
+          headers: { "Content-Type": "application/octet-stream", "Import-Metadata": meta },
+          body: body
         });
         var job = data && data.job;
         if(!job || !job.id) throw new Error("Canva không nhận được file PPT để import.");
