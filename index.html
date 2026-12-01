@@ -5301,7 +5301,7 @@
          khối quét, đọc thư mục đã lưu và tải file khi quét.
          KHÔNG có khối đăng nhập riêng, không hiện email tài khoản,
          không nút Đăng xuất. */
-      var GD_OPT_LS = { clientId: "pptapp_gdrive_oauth_client_id_v1" };
+      var GD_OPT_LS = { clientId: "pptapp_gdrive_oauth_client_id_v1", hint: "pptapp_gdrive_account_hint_v1" };
       var GD_LEGACY_APIKEY_LS = "pptapp_gdrive_api_key_v1"; /* key cũ đã lưu từ bản trước — xoá bỏ khi nạp giao diện */
       var gdTokenClient = null, gdTokenClientFor = "", gdAccessToken = "";
       var gdPendingTokenReq = null; /* lần xin token đang chờ Google trả lời: {promise, resolve, reject, timer} */
@@ -5383,6 +5383,7 @@
       }
       function onGdClearConn(){
         trLsSet(GD_OPT_LS.clientId, "");
+        trLsSet(GD_OPT_LS.hint, "");
         trLsSet(GD_LEGACY_APIKEY_LS, "");
         var cid = $("gdOAuthClientId");
         if(cid) cid.value = "";
@@ -5405,6 +5406,27 @@
       /* Token còn hạn không? (chừa 30 giây an toàn) */
       function gdTokenValid(){
         return !!gdAccessToken && gdTokenExpiresAt > Date.now() + 30000;
+      }
+      /* Email của tài khoản Google vừa cấp quyền — lưu lại (cùng
+         chỗ với Client ID) để lần xin token sau truyền hint cho
+         Google: có hint thì Google đi thẳng vào đúng tài khoản
+         đó, KHÔNG hiện bảng “Chọn tài khoản” nữa. Trình duyệt
+         đăng nhập nhiều Gmail mà không có hint thì mỗi lần xin
+         token mới đều bị bắt chọn lại tài khoản — rất phiền.
+         Lấy qua Drive API about ngay sau khi có token, chạy nền,
+         lấy không được thì bỏ qua (lần cấp quyền sau thử lại). */
+      var gdHintFetching = false;
+      function gdRememberAccountHint(){
+        if(gdHintFetching || !gdAccessToken) return;
+        gdHintFetching = true;
+        fetch("https://www.googleapis.com/drive/v3/about?fields=user", { headers: { "Authorization": "Bearer " + gdAccessToken } })
+          .then(function(r){ return r.ok ? r.json() : null; })
+          .then(function(d){
+            gdHintFetching = false;
+            var em = d && d.user && d.user.emailAddress ? String(d.user.emailAddress).trim() : "";
+            if(em) trLsSet(GD_OPT_LS.hint, em);
+          })
+          .catch(function(){ gdHintFetching = false; });
       }
       /* Kết thúc lần xin token đang chờ (thành công hoặc lỗi) và
          dọn hẹn giờ huỷ. Callback của token client chỉ trỏ về đây —
@@ -5468,6 +5490,7 @@
                     gdAccessToken = resp.access_token;
                     gdTokenExpiresAt = Date.now() + (Number(resp.expires_in) || 3600) * 1000;
                     gdSettleTokenReq(null, gdAccessToken);
+                    gdRememberAccountHint();
                   } else {
                     var em = new Error("Google không cấp được quyền truy cập Drive" + (resp && resp.error ? " — Google báo lỗi: " + resp.error + (resp.error_description ? " (" + resp.error_description + ")" : "") : "") + ". Ba chỗ cần kiểm tra trong Google Cloud Console của dự án: (1) OAuth Client ID đã nhập đúng chưa; (2) địa chỉ trang app này đã được thêm vào “Authorized JavaScript origins” của OAuth client chưa; (3) nếu màn hình đồng ý (OAuth consent screen) đang ở chế độ Testing, tài khoản Google của bạn phải nằm trong danh sách “Test users” thì mới đăng nhập được.");
                     em.code = "authfail";
@@ -5484,7 +5507,10 @@
               e.code = "authtimeout";
               gdSettleTokenReq(e);
             }, interactive ? 120000 : 20000);
-            gdTokenClient.requestAccessToken({ prompt: interactive ? "" : "none" });
+            var gdReqOpts = { prompt: interactive ? "" : "none" };
+            var gdSavedHint = trLsGet(GD_OPT_LS.hint);
+            if(gdSavedHint) gdReqOpts.hint = gdSavedHint; /* có hint: Google bỏ qua bảng chọn tài khoản, đi thẳng vào tài khoản đã dùng */
+            gdTokenClient.requestAccessToken(gdReqOpts);
           } catch(e2){ gdSettleTokenReq(e2); }
         }).catch(function(e){ gdSettleTokenReq(e); });
         return rec.promise;
@@ -5496,13 +5522,17 @@
          RIÊNG TƯ trên Drive (Google luôn trả HTTP 403 "The user
          does not have sufficient permissions for this file" dù
          key hoàn toàn đúng), giữ lại chỉ gây lỗi khó hiểu.
-         Đường tương tác (đi từ cú bấm của người dùng) gọi THẲNG
-         cửa sổ cấp quyền — đã cấp quyền từ trước thì Google trả
-         token ngay không cần thao tác thêm; lỗi cấp quyền (đóng
-         cửa sổ, bị chặn popup, Google từ chối) văng ra luôn để
-         báo đúng nguyên nhân. Đường nền (không từ cú bấm) mới thử
-         im lặng prompt=none. Chưa nhập Client ID thì
-         gdGetAccessToken ném lỗi rõ ràng "chưa nhập Client ID".
+         MỌI đường (kể cả đường tương tác đi từ cú bấm chạy) đều
+         thử xin lại token IM LẶNG trước (prompt=none + hint tài
+         khoản đã lưu): đã cấp quyền rồi và phiên Google còn sống
+         thì Google trả token ngay, không hiện cửa sổ nào — kể cả
+         bảng “Chọn tài khoản”. Chỉ khi im lặng thất bại mới mở
+         cửa sổ cấp quyền (đường tương tác), và cửa sổ đó cũng
+         mang hint nên đi thẳng vào đúng tài khoản đã dùng, không
+         bắt chọn lại Gmail; lỗi cấp quyền (đóng cửa sổ, bị chặn
+         popup, Google từ chối) văng ra luôn để báo đúng nguyên
+         nhân. Chưa nhập Client ID thì gdGetAccessToken ném lỗi
+         rõ ràng "chưa nhập Client ID".
          Trả true khi đã có access token còn hạn / vừa xin được. */
       async function gdEnsureAuth(interactive){
         if(gdTokenValid()) return true;
@@ -5511,11 +5541,12 @@
           await gdGetAccessToken(true); /* chưa nhập Client ID: ném lỗi "chưa nhập Client ID" để báo rõ */
           return gdTokenValid();
         }
+        try { await gdGetAccessToken(false); } catch(e){ /* im lặng không lấy lại được token thì mới xuống đường tương tác bên dưới */ }
+        if(gdTokenValid()) return true;
         if(interactive){
           await gdGetAccessToken(true);
           return gdTokenValid();
         }
-        try { await gdGetAccessToken(false); } catch(e){ /* chạy nền: không lấy lại được token thì thôi, nơi gọi tự báo lỗi */ }
         return gdTokenValid();
       }
       /* Gọi Drive API v3 bằng access token OAuth (Bearer) — đường
@@ -5749,7 +5780,7 @@
       async function gdOpenPicker(area, thenScan){
         if(!gdTokenValid()){
           try {
-            await gdGetAccessToken(true);
+            await gdEnsureAuth(true);
           } catch(e){
             var msg = "Không chọn được thư mục trên Google Drive: " + (e && e.message ? e.message : "lỗi không xác định");
             gdSetSavedMsg(area, "err", msg);
@@ -6715,7 +6746,7 @@
       }
       /* ---- Drive API: tải 1 file lên thư mục Đích (multipart) ---- */
       async function gdUploadFileToFolder(folderId, blob, name){
-        if(!gdTokenValid()) await gdGetAccessToken(true); /* ghi lên Drive bắt buộc có access token */
+        if(!gdTokenValid()) await gdEnsureAuth(true); /* ghi lên Drive bắt buộc có access token — gdEnsureAuth thử im lặng + hint trước, không bắt chọn lại Gmail */
         var meta = { name: name, parents: [folderId] };
         var form = new FormData();
         form.append("metadata", new Blob([JSON.stringify(meta)], { type: "application/json; charset=UTF-8" }));
@@ -6752,7 +6783,7 @@
       }
       async function autoPickFolder(kind){
         if(!gdTokenValid()){
-          try { await gdGetAccessToken(true); }
+          try { await gdEnsureAuth(true); }
           catch(e){
             autoSetMsg("err", "Chưa chọn được thư mục " + autoKindLabel(kind) + ": " + esc(e && e.message ? e.message : "lỗi không xác định") + " — khai báo Google OAuth Client ID ở thẻ Liên kết Google Drive bên dưới rồi thử lại.");
             var det = $("gdOptDetails"); if(det) det.open = true;
