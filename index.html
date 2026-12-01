@@ -1362,7 +1362,7 @@
           icon:'<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></svg>' },
         { n:3, name:"Tạo nội dung tiếng Nhật",
           icon:'<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5h16v2"/><path d="M12 5v14"/><path d="M9 19h6"/><path d="m5 13 2.5-5L10 13M5.9 11.5h3.2"/></svg>' },
-        { n:4, name:"Chọn template và bố cục slide",
+        { n:4, name:"Gemini soạn dàn ý slide + bố cục",
           icon:'<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>' },
         { n:5, name:"Tạo PowerPoint bản nháp",
           icon:'<svg width="21" height="21" viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="18" height="18" rx="3" fill="#d24726"/><text x="7.6" y="16.5" font-size="10" font-weight="800" fill="#fff" font-family="Arial">P</text><path d="M15.5 8.5h3M15.5 12h3M15.5 15.5h3" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>' },
@@ -4688,6 +4688,96 @@
       }
 
       /* ================= AI LOOP ================= */
+      /* ---- Bước 4: GEMINI TỰ SOẠN DÀN Ý PPT ----
+         Khi vòng lặp tới Bước 4, app gửi cho Gemini kế hoạch slide
+         hiện có (mỗi thư mục hình = đúng 1 slide, kèm tên thư mục +
+         số ảnh của slide) cùng nội dung tiếng Nhật đã dịch ở Bước 3,
+         và Gemini TỰ VIẾT tiêu đề + nội dung cho từng slide nội dung.
+         Dàn ý Gemini trả về (JSON) được áp thẳng vào state.slides —
+         Bước 5 dựng bản nháp, Bước 6 QA, đường xuất .pptx và đường
+         đưa lên Canva đều dùng nguyên dàn ý này. Gemini chỉ được dùng
+         sự thật có trong nội dung đã dịch (không bịa số liệu / tên
+         riêng); vì viết từ bản tiếng Nhật của Bước 3 nên giữ nguyên
+         từ vựng người dùng đã lưu. Chưa có key Gemini hoặc Gemini
+         lỗi → giữ nguyên dàn ý theo quy tắc như trước, vòng lặp
+         không dừng. */
+      async function geminiStep4Outline(){
+        var key = getTrKey("gemini");
+        if(!key) return { ok: false, reason: "nokey" };
+        /* Slide nội dung Gemini được viết lại: phần / tổng quan /
+           chương trình — KHÔNG đụng bìa, slide ảnh, slide kết thúc. */
+        var targets = [];
+        state.slides.forEach(function(s, idx){
+          if(s.type === "section" || s.type === "overview" || s.type === "agenda") targets.push({ idx: idx, slide: s });
+        });
+        if(!targets.length) return { ok: false, reason: "noslides" };
+        /* Thư mục hình của từng slide (theo ảnh đầu tiên của slide)
+           để Gemini biết slide thuộc thư mục nào, có bao nhiêu ảnh. */
+        var groups = imageFolderGroups(state.images);
+        function folderOf(s){
+          var ids = slideImageIds(s);
+          if(!ids.length) return null;
+          for(var gi = 0; gi < groups.length; gi++){
+            for(var ii = 0; ii < groups[gi].images.length; ii++){
+              if(groups[gi].images[ii].id === ids[0]) return groups[gi];
+            }
+          }
+          return null;
+        }
+        var plan = targets.map(function(t, i){
+          var g = folderOf(t.slide);
+          return {
+            i: i + 1,
+            folder: g ? (g.name || "") : "",
+            photos: g ? g.images.length : slideImageIds(t.slide).length,
+            title: String(t.slide.title || ""),
+            body: String(t.slide.body || "").slice(0, 700)
+          };
+        });
+        var coverTitle = (state.slides[0] && state.slides[0].type === "cover") ? state.slides[0].title : (info().name || "");
+        var sys = [
+          "Bạn là biên tập viên thuyết trình chuyên nghiệp, viết TIẾNG NHẬT.",
+          "Nhiệm vụ: soạn DÀN Ý cho một bài PowerPoint báo cáo sự kiện. Mỗi mục trong danh sách tương ứng đúng 1 slide; mục có 'folder' là slide của một thư mục hình (mỗi thư mục = 1 slide, toàn bộ ảnh của thư mục nằm trên slide đó).",
+          "Với mỗi slide, viết: 'title' — tiêu đề tiếng Nhật ngắn gọn, tối đa 28 ký tự; 'body' — nội dung tiếng Nhật 3–5 dòng, mỗi dòng bắt đầu bằng '・', tổng tối đa 240 ký tự.",
+          "QUY TẮC BẮT BUỘC: chỉ dùng sự thật có trong 'title'/'body' được cung cấp và tiêu đề sự kiện; KHÔNG bịa thêm số liệu, ngày giờ, tên người, tên địa điểm; giữ nguyên tên riêng và số liệu gốc; không chèn tiếng Việt.",
+          "CHỈ trả về JSON hợp lệ, không markdown, không giải thích, đúng dạng: {\"slides\":[{\"i\":1,\"title\":\"...\",\"body\":\"...\"}]} — giữ nguyên số 'i' của từng slide và trả đủ mọi slide."
+        ].join("\n");
+        var userText = "Tiêu đề sự kiện (tiếng Nhật): " + coverTitle + "\n\nDanh sách slide cần soạn dàn ý (JSON):\n" + JSON.stringify({ slides: plan });
+        var r = await callGeminiAny(sys, userText, key);
+        if(!r.text) return { ok: false, reason: trFailText(r.errRes) };
+        var parsed = null;
+        try {
+          var raw = String(r.text).replace(/```(?:json)?/gi, "");
+          var a = raw.indexOf("{"), b = raw.lastIndexOf("}");
+          if(a >= 0 && b > a) raw = raw.slice(a, b + 1);
+          parsed = JSON.parse(raw);
+        } catch(e){ parsed = null; }
+        if(!parsed || !Array.isArray(parsed.slides) || !parsed.slides.length){
+          return { ok: false, reason: "Gemini trả về dàn ý không đúng định dạng JSON mong đợi" };
+        }
+        var byIdx = {};
+        parsed.slides.forEach(function(en){
+          var n = Number(en && en.i);
+          if(n >= 1 && n <= targets.length) byIdx[n] = en;
+        });
+        var applied = 0;
+        targets.forEach(function(t, i){
+          var en = byIdx[i + 1];
+          if(!en) return;
+          var nt = String(en.title || "").trim().slice(0, 60);
+          var nb = String(en.body || "").trim();
+          if(nb){
+            nb = nb.split(/\r?\n/).map(function(x){ return x.trim(); }).filter(Boolean).slice(0, 6).join("\n").slice(0, 500);
+          }
+          if(nt){ t.slide.title = nt; t.slide.titleSpans = null; t.slide.titleSpansFor = null; }
+          if(nb) t.slide.body = nb;
+          if(nt || nb) applied++;
+        });
+        if(!applied) return { ok: false, reason: "Gemini trả về dàn ý nhưng không khớp slide nào" };
+        state.geminiOutline = { applied: applied, total: targets.length, at: Date.now() };
+        return { ok: true, applied: applied, total: targets.length };
+      }
+
       function scoreImage(im){
         var resScore = Math.min(im.w / 2000, 1) * 50;
         var ratio = im.w / Math.max(im.h, 1);
@@ -4828,8 +4918,26 @@
           setStep(4, "running", '<span class="spin"></span> Đang chạy');
           log("Bước 4: Áp phong cách + màu theme của mẫu PPT tham khảo «" + TEMPLATES[state.template].name + "»" + (pptState.selectedStyle && state.template.indexOf("ppt_") === 0 ? " (từ thư mục PPT)" : "") + " — kiểu bìa " + tplLayout().name + ", màu theme #" + TEMPLATES[state.template].primary + " / #" + TEMPLATES[state.template].accent + ", bố cục 16:9. Layout ĐỒNG BỘ theo hệ thống của mẫu: cùng loại slide thì cùng vị trí tiêu đề, cùng lề, cùng cỡ chữ, cùng kiểu khung — mọi slide nội dung luôn " + (LAYOUT_LABEL["content-" + contentImgSide()] || contentImgSide()) + "; riêng slide ảnh được đổi cách sắp xếp ảnh (1 ảnh lớn chủ đạo + ảnh nhỏ phụ, vuông hoặc chữ nhật ngang) nhưng trong cùng một khung, cùng lề và thanh chú thích luôn ở dưới…");
           await wait(750);
+          /* ---- Bước 4 (tiếp): Gemini TỰ SOẠN DÀN Ý PPT ----
+             Gemini viết tiêu đề + nội dung cho từng slide nội dung
+             (mỗi thư mục hình = 1 slide) từ nội dung tiếng Nhật ở
+             Bước 3; dàn ý áp thẳng vào state.slides để Bước 5 dựng
+             bản nháp theo đúng dàn ý Gemini, rồi xuất .pptx / đưa
+             lên Canva như thường lệ. Chưa có key hoặc Gemini lỗi →
+             giữ dàn ý theo quy tắc sẵn có, không dừng vòng lặp. */
+          log("Bước 4 (tiếp): Gemini soạn dàn ý PPT tự động — viết tiêu đề + nội dung cho từng slide" + (state.folderMode ? " (mỗi thư mục hình = 1 slide)" : "") + "…");
+          var g4 = await geminiStep4Outline();
+          if(g4.ok){
+            log('<span class="ok">Bước 4: Gemini đã soạn dàn ý cho ' + g4.applied + '/' + g4.total + ' slide nội dung — Bước 5 sẽ dựng bản nháp theo đúng dàn ý này.</span>', "ok");
+          } else if(g4.reason === "nokey"){
+            log('<span class="warn">Bước 4: chưa có API key Gemini nên giữ dàn ý theo quy tắc sẵn có — dán key AI Studio vào ô key Gemini (mục Kết nối / Nội dung sự kiện) rồi chạy lại để Gemini tự soạn dàn ý ở Bước 4.</span>', "warn");
+          } else if(g4.reason === "noslides"){
+            log("Bước 4: bài không có slide nội dung để Gemini soạn dàn ý — bỏ qua.");
+          } else {
+            log('<span class="warn">Bước 4: Gemini chưa soạn được dàn ý (' + esc(g4.reason) + ') — giữ dàn ý theo quy tắc sẵn có, vòng lặp vẫn tiếp tục.</span>', "warn");
+          }
           setStep(4, "done", "Xong");
-          log('<span class="ok">Bước 4 xong: bố cục đã áp dụng.</span>', "ok");
+          log('<span class="ok">Bước 4 xong: bố cục đã áp dụng' + (g4.ok ? " + dàn ý do Gemini soạn" : "") + '.</span>', "ok");
 
           /* ---- Step 5: draft ---- */
           setStep(5, "running", '<span class="spin"></span> Đang chạy');
@@ -6670,7 +6778,7 @@
         { t: "Lấy nội dung từ Drive" },
         { t: "AI phân tích ảnh trên Drive" },
         { t: "AI dịch + soạn nội dung" },
-        { t: "Thiết kế PPT theo mẫu Canva" },
+        { t: "Gemini soạn dàn ý + thiết kế PPT" },
         { t: "QA + kiểm duyệt" },
         { t: "Xuất file PPT hoàn chỉnh" },
         { t: "Đưa lên Google Drive" }
@@ -7165,7 +7273,7 @@
            chữ, không còn vỏ trống như đường tạo presentation mới. */
         if(tplNote) log("Workflow tự động: " + esc(tplNote) + " App chuyển sang dựng bản PPT hoàn chỉnh rồi import vào Canva để không thiếu ảnh nào.");
         autoSetStep(3, "run", "Đang dịch + soạn nội dung…");
-        autoSetStep(4, "run", "Đang dựng slide…");
+        autoSetStep(4, "run", "Gemini soạn dàn ý + đang dựng slide…");
         if(canvaState.selected){ state.template = canvaState.selected; buildTemplates(); }
         await runLoop();
         if(state.phase === "error" || !state.slides.length){
@@ -7265,14 +7373,14 @@
           }
           /* Bước 3 + 4 — dịch, thiết kế theo mẫu, dựng slide, QA (runLoop) */
           autoSetStep(3, "run", "Đang dịch + soạn…");
-          autoSetStep(4, "run", "Đang dựng slide…");
+          autoSetStep(4, "run", "Gemini soạn dàn ý + đang dựng slide…");
           await runLoop();
           if(state.phase === "error" || !state.slides.length){
             autoSetStep(3, "err", "Dừng ở kiểm tra dữ liệu");
             throw new Error("Workflow chính dừng ở bước kiểm tra dữ liệu đầu vào — xem Nhật ký chạy để biết chi tiết rồi chạy lại.");
           }
           autoSetStep(3, "done", "Xong — " + trMethodName(getTranslateMethod()));
-          autoSetStep(4, "done", state.slides.length + " slide · mẫu “" + ((TEMPLATES[state.template] || {}).name || "") + "”");
+          autoSetStep(4, "done", state.slides.length + " slide · mẫu “" + ((TEMPLATES[state.template] || {}).name || "") + "”" + (state.geminiOutline ? " · dàn ý Gemini (" + state.geminiOutline.applied + " slide)" : ""));
           /* Bước 5 — QA + kiểm duyệt */
           var fails = state.qa.filter(function(q){ return q.status === "fail"; }).length;
           if(autoCfg.approval !== "auto"){
