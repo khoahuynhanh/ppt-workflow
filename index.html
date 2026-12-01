@@ -855,7 +855,7 @@
               </div>
               <div class="auto-fld">
                 <label for="cvTemplateId">Brand Template ID — mẫu có ô ảnh IMG_01… (tùy chọn)</label>
-                <input class="auto-sel" id="cvTemplateId" type="text" autocomplete="off" spellcheck="false" placeholder="Có mẫu thì app tự điền ảnh + chữ vào mẫu" />
+                <input class="auto-sel" id="cvTemplateId" type="text" autocomplete="off" spellcheck="false" placeholder="Mẫu đủ ô cho toàn bộ ảnh thì app tự điền vào mẫu; thiếu ô thì app import bản PPT hoàn chỉnh" />
               </div>
               <div class="cv-btns">
                 <button type="button" class="auto-mini" id="btnCvConnect">Đăng nhập Canva</button>
@@ -2280,7 +2280,7 @@
           score: null, featured: true,
           lowRes: (en.w < 1000 || en.h < 700),
           fromScan: true, blur: en.blur, brightness: en.brightness, hash: en.hash, fingerprints: en.fingerprints,
-          rank: en.rank || 0
+          rank: en.rank || 0, folder: en.folder || ""
         });
         scanState.skipped = scanState.skipped.filter(function(x){ return x !== en; });
         if(en.kind === "dup") scanState.dup--; else scanState.bad--;
@@ -2590,6 +2590,29 @@
         return removed;
       }
 
+      /* Tên thư mục chứa ảnh theo đường dẫn quét: "Gốc/Thư mục con/.../ảnh"
+         → nhóm = thư mục con đầu tiên dưới thư mục gốc; ảnh nằm ngay ở
+         thư mục gốc → nhóm = chính thư mục gốc đó. Nhờ vậy mỗi thư mục
+         con thành 1 nhóm ảnh riêng — khi dựng bài, mỗi nhóm = đúng 1
+         slide mang tên thư mục (xem generateSlides). */
+      function folderGroupFromPath(path){
+        var segs = String(path || "").split("/").filter(function(s){ return s !== ""; });
+        if(segs.length >= 3) return segs[1];
+        if(segs.length === 2) return segs[0];
+        return "";
+      }
+      /* Nhóm ảnh theo thư mục con — giữ đúng thứ tự xuất hiện khi quét,
+         ảnh trong từng nhóm cũng giữ thứ tự quét (không xáo trộn). */
+      function imageFolderGroups(imgs){
+        var order = [], map = {};
+        (imgs || []).forEach(function(im){
+          var key = String((im && im.folder) || "").trim();
+          if(!map[key]){ map[key] = { name: key, images: [] }; order.push(map[key]); }
+          map[key].images.push(im);
+        });
+        return order;
+      }
+
       var scanning = false;
       async function scanFolder(entries){
         if(scanning) return;
@@ -2612,7 +2635,7 @@
         $("scanReport").classList.add("hidden");
         log('<span class="iter">══ Quét thư mục tự động: ' + files.length + ' ảnh ══</span>');
         if(removedOld) log("Đã xoá sạch " + removedOld + " ảnh đã nạp trước đó khỏi thư viện — chỉ dùng ảnh của thư mục vừa chọn.");
-        var candidates = await scanAnalyze(files, fill, ptxt);
+        var candidates = await scanAnalyze(all, fill, ptxt);
         /* --- loại ảnh trùng bằng NHIỀU vân tay: mọi ảnh đều được thu về
            cùng kích thước chuẩn rồi so dHash + pHash + aHash + lưới độ sáng
            + lưới màu. Nhờ vậy cùng một nội dung ở độ phân giải / dung lượng
@@ -2685,7 +2708,7 @@
             score: null, featured: false,
             lowRes: (c2.w < 1000 || c2.h < 700),
             fromScan: true, blur: c2.blur, brightness: c2.brightness, hash: c2.hash, fingerprints: c2.fingerprints,
-            rank: c2.rank
+            rank: c2.rank, folder: c2.folder || ""
           });
           scanState.kept++;
         }
@@ -2702,18 +2725,18 @@
         scanning = false;
         $("btnFolder").disabled = false;
       }
-      async function scanAnalyze(files, fill, ptxt){
+      async function scanAnalyze(entries, fill, ptxt){
         var candidates = [];
-        for(var i = 0; i < files.length; i++){
-          var f = files[i];
-          fill.style.width = Math.round(((i + 1) / files.length) * 100) + "%";
-          ptxt.textContent = "Đang kiểm tra ảnh " + (i + 1) + "/" + files.length + ": " + f.name + "…";
+        for(var i = 0; i < entries.length; i++){
+          var f = entries[i].file;
+          fill.style.width = Math.round(((i + 1) / entries.length) * 100) + "%";
+          ptxt.textContent = "Đang kiểm tra ảnh " + (i + 1) + "/" + entries.length + ": " + f.name + "…";
           await wait(10);
           var loaded;
           try { loaded = await loadImageFromFile(f); }
           catch(e){
             scanState.bad++;
-            scanState.skipped.push({ file: f, name: f.name, w: 0, h: 0, sizeKB: 0, blur: 0, brightness: 0, hash: "", fingerprints: null, thumbUrl: "", reason: "Không đọc được file ảnh", kind: "bad", rank: 0 });
+            scanState.skipped.push({ file: f, name: f.name, w: 0, h: 0, sizeKB: 0, blur: 0, brightness: 0, hash: "", fingerprints: null, thumbUrl: "", reason: "Không đọc được file ảnh", kind: "bad", rank: 0, folder: folderGroupFromPath(entries[i].path) });
             continue;
           }
           var w = loaded.img.naturalWidth, h = loaded.img.naturalHeight;
@@ -2722,7 +2745,8 @@
             file: f, name: f.name, w: w, h: h,
             sizeKB: Math.max(1, Math.round(f.size / 1024)),
             blur: an.blur, brightness: an.brightness, hash: an.hash, fingerprints: an.fingerprints,
-            thumbUrl: loaded.url, kind: "", reason: "", rank: 0
+            thumbUrl: loaded.url, kind: "", reason: "", rank: 0,
+            folder: folderGroupFromPath(entries[i].path)
           };
           if(w < 800 || h < 600) en.reason = "Độ phân giải quá thấp (" + w + "×" + h + "px)";
           else if(an.blur < 50) en.reason = "Ảnh mờ / thiếu nét";
@@ -4177,10 +4201,37 @@
         if(!contentDefs.length) contentDefs.push({ type: "overview", title: "イベント概要", body: "（イベントの概要はまだ入力されていません）", titleLevel: 2 });
         var closingLines = ["ご参加いただいた皆さま、誠にありがとうございました。"];
         if(jp.titleJp) closingLines.push("「" + jp.titleJp + "」実行チーム一同");
+        /* --- Chế độ theo thư mục con: mỗi thư mục hình = đúng 1 slide,
+           tiêu đề slide = tên thư mục, toàn bộ ảnh của thư mục nằm trên
+           slide đó (không chia đều ảnh lẻ qua các slide khác). Kích hoạt
+           khi ảnh quét được thuộc ≥ 2 thư mục con khác nhau — vd thư mục
+           T1 có 5 thư mục con thì ra đúng 5 slide thư mục. Phần nội dung
+           nào trùng tên một thư mục thì gắn thân bài vào đúng slide thư
+           mục đó; phần không trùng vẫn thành slide nội dung riêng để
+           không mất chữ. Số trang cố định (nếu có) nhường cho chế độ này. --- */
+        var fgroupsAll = imageFolderGroups(state.images);
+        var fgroupsNamed = fgroupsAll.filter(function(g){ return !!g.name; });
+        var folderMode = fgroupsNamed.length >= 2;
+        state.folderMode = folderMode;
+        state.folderGroupInfo = fgroupsAll.map(function(g){ return { name: g.name, count: g.images.length }; });
         /* --- Kế hoạch slide: bìa → các slide nội dung (đúng thứ tự phần)
            → các slide ảnh lấp đầy số trang còn lại → kết thúc --- */
         var plan = [], mergedSections = 0;
-        if(state.targetPages){
+        if(folderMode){
+          var usedDefs = {};
+          plan = [{ type: "cover" }];
+          fgroupsAll.forEach(function(g){
+            var bodyTxt = "";
+            contentDefs.forEach(function(cd, ci){
+              if(usedDefs[ci]) return;
+              var a = normStr(cd.title || ""), b = normStr(g.name || "");
+              if(a && b && (a === b || a.indexOf(b) >= 0 || b.indexOf(a) >= 0)){ bodyTxt = cd.body || ""; usedDefs[ci] = 1; }
+            });
+            plan.push({ type: "section", title: g.name || "Ảnh khác", body: bodyTxt, titleLevel: 2, folderImgs: g.images });
+          });
+          contentDefs.forEach(function(cd, ci){ if(!usedDefs[ci]) plan.push(cd); });
+          plan.push({ type: "closing" });
+        } else if(state.targetPages){
           var tp = state.targetPages;
           if(tp === 1) plan = [{ type: "cover" }];
           else if(tp === 2) plan = [{ type: "cover" }, { type: "closing" }];
@@ -4212,8 +4263,10 @@
           for(var ai = 0; ai < autoPhoto; ai++) plan.push({ type: "photo" });
           plan.push({ type: "closing" });
         }
-        /* --- Chia toàn bộ ảnh thành các nhóm rời nhau, mỗi slide 1 nhóm --- */
-        var groups = distributeImages(all, plan.length);
+        /* --- Chia toàn bộ ảnh thành các nhóm rời nhau, mỗi slide 1 nhóm:
+           chế độ thư mục thì nhóm của slide = đúng ảnh của thư mục đó;
+           còn lại chia đều như trước, mỗi ảnh chỉ ở đúng 1 slide --- */
+        var groups = folderMode ? plan.map(function(def){ return def.folderImgs || []; }) : distributeImages(all, plan.length);
         var photoIdx = 0;
         var side = contentImgSide();
         var slides = plan.map(function(def, idx){
@@ -4294,26 +4347,36 @@
           detail: dupUsed.length ? ("Ảnh bị dùng lặp ở nhiều slide: " + dupUsed.map(function(im){ return im.name + " ×" + usedCount[im.id]; }).join(", ") + " — mỗi ảnh chỉ được xuất hiện trên đúng 1 slide duy nhất.")
                                  : ("Không có ảnh nào bị lặp: mỗi ảnh trong " + state.images.length + " ảnh chỉ xuất hiện trên đúng 1 slide (bìa, tổng quan, chương trình, trang ảnh và kết thúc đều dùng ảnh khác nhau).")
         });
-        /* chia đều ảnh cho TẤT CẢ các trang: chênh lệch tối đa 1 ảnh/trang */
+        /* Phân bổ ảnh: chế độ thư mục thì mỗi thư mục con = 1 slide, ảnh
+           nằm trọn theo thư mục (không chia đều); còn lại chia đều cho
+           TẤT CẢ các trang, chênh lệch tối đa 1 ảnh/trang */
         var photoSlides = state.slides.filter(function(s){ return s.type === "photo"; });
         var counts = state.slides.map(function(s){ return slideImageIds(s).length; });
         var cMax = counts.length ? Math.max.apply(null, counts) : 0;
         var cMin = counts.length ? Math.min.apply(null, counts) : 0;
-        qa.push({
-          status: counts.length && (cMax - cMin <= 1) ? "pass" : (counts.length ? "warn" : "fail"),
-          label: "Chia đều ảnh cho các trang",
-          detail: counts.length ? ("Mỗi trang có " + (cMin === cMax ? cMin : (cMin + "–" + cMax)) + " ảnh (" + counts.join(", ") + ") — chênh lệch tối đa 1 ảnh, mỗi ảnh chỉ ở 1 trang.")
-                                 : "Chưa có trang nào."
-        });
+        if(state.folderMode){
+          qa.push({
+            status: "pass",
+            label: "Ảnh nhóm theo thư mục con — mỗi thư mục 1 slide",
+            detail: "Mỗi thư mục con là đúng 1 slide mang tên thư mục, ảnh của thư mục nào nằm trọn trên slide đó, không chia đều ảnh lẻ qua các slide: " + (state.folderGroupInfo || []).map(function(g){ return "“" + (g.name || "Ảnh khác") + "” " + g.count + " ảnh"; }).join(" · ") + "."
+          });
+        } else {
+          qa.push({
+            status: counts.length && (cMax - cMin <= 1) ? "pass" : (counts.length ? "warn" : "fail"),
+            label: "Chia đều ảnh cho các trang",
+            detail: counts.length ? ("Mỗi trang có " + (cMin === cMax ? cMin : (cMin + "–" + cMax)) + " ảnh (" + counts.join(", ") + ") — chênh lệch tối đa 1 ảnh, mỗi ảnh chỉ ở 1 trang.")
+                                   : "Chưa có trang nào."
+          });
+        }
         var slidesNoImg = [];
         if(state.images.length){
           state.slides.forEach(function(s, i){ if(!slideImageIds(s).some(function(id){ return !!imgById(id); })) slidesNoImg.push(i + 1); });
         }
-        var surplusOk = state.images.length < state.slides.length;
+        var surplusOk = state.folderMode || state.images.length < state.slides.length;
         qa.push({
           status: slidesNoImg.length && !surplusOk ? "fail" : "pass",
           label: "Trang thừa không lấy lại ảnh đã dùng",
-          detail: slidesNoImg.length ? (surplusOk ? ("Trang " + slidesNoImg.join(", ") + " không có ảnh vì số trang (" + state.slides.length + ") nhiều hơn số ảnh (" + state.images.length + ") — để trống đúng quy tắc, không lấy lại ảnh đã dùng ở slide khác.") : ("Trang " + slidesNoImg.join(", ") + " đang trống ảnh dù còn ảnh chưa dùng."))
+          detail: slidesNoImg.length ? (state.folderMode ? ("Trang " + slidesNoImg.join(", ") + " không có ảnh theo đúng chế độ thư mục: bìa / kết thúc / slide nội dung không lấy ảnh — toàn bộ ảnh nằm ở đúng slide thư mục của chúng, không lấy lại ảnh đã dùng ở slide khác.") : (surplusOk ? ("Trang " + slidesNoImg.join(", ") + " không có ảnh vì số trang (" + state.slides.length + ") nhiều hơn số ảnh (" + state.images.length + ") — để trống đúng quy tắc, không lấy lại ảnh đã dùng ở slide khác.") : ("Trang " + slidesNoImg.join(", ") + " đang trống ảnh dù còn ảnh chưa dùng.")))
                                  : ("Cả " + state.slides.length + " trang đều có ảnh, và không ảnh nào bị lặp.")
         });
         var noImg = photoSlides.filter(function(s){ return !slideImageIds(s).some(function(id){ return !!imgById(id); }); });
@@ -4753,7 +4816,7 @@
           state.slides.forEach(function(s){ slideImageIds(s).forEach(function(id){ usedInSlides[id] = true; usedTotal++; }); });
           var distTxt = state.slides.map(function(s){ return slideImageIds(s).length; }).join(", ");
           log("Đã sinh " + state.slides.length + " slide" + (state.targetPages ? " (đúng số trang " + (state.pageMode === "auto" ? "AI tự đếm" : "đã chọn") + ": " + state.targetPages + ")" : " (chế độ Tự động)") + ": " + state.slides.map(function(s){ return s.type; }).join(", ") + (photoCount ? " — trong đó " + photoCount + " slide ảnh kèm chú thích tiếng Nhật" : "") + ".");
-          log("Dùng <b>" + Object.keys(usedInSlides).length + " / " + state.images.length + " ảnh</b> còn lại sau lọc xấu / trùng — mỗi ảnh chỉ xuất hiện trên đúng 1 slide, không lặp lại ở slide khác" + (usedTotal !== Object.keys(usedInSlides).length ? " <span class='err'>(phát hiện lặp ảnh!)</span>" : "") + (distTxt ? "; chia đều cho tất cả các trang: " + distTxt + " ảnh/trang." : "."));
+          log("Dùng <b>" + Object.keys(usedInSlides).length + " / " + state.images.length + " ảnh</b> còn lại sau lọc xấu / trùng — mỗi ảnh chỉ xuất hiện trên đúng 1 slide, không lặp lại ở slide khác" + (usedTotal !== Object.keys(usedInSlides).length ? " <span class='err'>(phát hiện lặp ảnh!)</span>" : "") + (state.folderMode ? "; nhóm theo thư mục con — mỗi thư mục đúng 1 slide mang tên thư mục: " + (state.folderGroupInfo || []).map(function(g){ return "“" + esc(g.name || "Ảnh khác") + "” " + g.count + " ảnh"; }).join(" · ") + "." : (distTxt ? "; chia đều cho tất cả các trang: " + distTxt + " ảnh/trang." : ".")));
           var photoLayouts = {};
           state.slides.forEach(function(s){ if(s.type === "photo" && s.layout) photoLayouts[s.layout] = true; });
           log("Layout đồng bộ theo mẫu «" + esc(TEMPLATES[state.template].name) + "»: mọi slide nội dung dùng chung vị trí ảnh (" + (LAYOUT_LABEL["content-" + contentImgSide()] || contentImgSide()) + "), cùng vị trí tiêu đề · lề · cỡ chữ · kiểu khung" + (Object.keys(photoLayouts).length ? "; slide ảnh đổi cách sắp xếp trong cùng một khung: " + Object.keys(photoLayouts).map(function(k){ return LAYOUT_LABEL[k] || k; }).join(" · ") + "." : "."));
@@ -6158,12 +6221,14 @@
          Có token, app gọi thẳng Canva Connect API:
          - Tải ảnh lên Uploads: POST /rest/v1/asset-uploads
            (Content-Type: application/octet-stream, kèm poll job).
-         - Tạo thiết kế từ mẫu thương hiệu có ô dữ liệu (IMG_01…):
-           GET /rest/v1/brand-templates/{id}/dataset rồi
+         - Tạo thiết kế từ mẫu thương hiệu có ô dữ liệu (IMG_01…) khi
+           mẫu có ĐỦ ô ảnh cho toàn bộ ảnh: GET
+           /rest/v1/brand-templates/{id}/dataset rồi
            POST /rest/v1/autofills (kèm poll job) — ảnh + chữ tự điền.
-         - Không có mẫu: POST /rest/v1/designs tạo presentation mới
-           theo chủ đề (API của Canva không chèn ảnh vào thiết kế tạo
-           mới được — ảnh đã nằm sẵn trong Uploads để kéo vào). */
+         - Mặc định: app dựng bản PPT hoàn chỉnh ngay trong app (đủ
+           slide / ảnh / chữ, mỗi thư mục con 1 slide) rồi import
+           thẳng vào Canva: POST /rest/v1/imports (kèm poll job) —
+           Canva mở thành thiết kế thật, sửa được ngay. */
       var CV_LS = {
         clientId: "pptapp_canva_client_id_v1",
         clientSecret: "pptapp_canva_client_secret_v1",
@@ -6217,7 +6282,7 @@
       function cvConnected(){ return !!(cvTokens && cvTokens.a); }
       function cvConnStatus(){
         if(cvConnected()){
-          return { cls: "ok", html: "<b>Thiết kế Canva AI:</b> đã kết nối Canva" + (cvTokens.account ? " — tài khoản <b>" + esc(cvTokens.account) + "</b>" : "") + ". Khi chạy, app tự tải ảnh lên Uploads và tạo thiết kế PPT ngay trong Canva." };
+          return { cls: "ok", html: "<b>Thiết kế Canva AI:</b> đã kết nối Canva" + (cvTokens.account ? " — tài khoản <b>" + esc(cvTokens.account) + "</b>" : "") + ". Khi chạy, app dựng bản PPT hoàn chỉnh (đủ ảnh + chữ, mỗi thư mục con 1 slide) rồi đưa thẳng lên Canva thành thiết kế thật, sửa được ngay." };
         }
         var c = cvCreds();
         if(c.clientId && c.clientSecret) return { cls: "warn", html: "<b>Thiết kế Canva AI:</b> đã khai báo thông tin Canva, chưa đăng nhập — bấm “Đăng nhập Canva” ở khối Kết nối Canva bên dưới." };
@@ -6246,7 +6311,7 @@
         if(acct){
           if(cvConnected()){
             acct.classList.remove("hidden");
-            acct.innerHTML = "Đang kết nối tài khoản <b>" + esc(cvTokens.account || "Canva") + "</b> — ảnh sẽ tải thẳng lên Uploads của tài khoản này và thiết kế PPT được tạo ngay trong Canva.";
+            acct.innerHTML = "Đang kết nối tài khoản <b>" + esc(cvTokens.account || "Canva") + "</b> — bản PPT hoàn chỉnh (đủ ảnh + chữ) sẽ được đưa thẳng lên tài khoản này thành thiết kế Canva thật, mở ra sửa được ngay.";
           } else acct.classList.add("hidden");
         }
       }
@@ -6394,8 +6459,8 @@
           await cvFetchProfile();
           renderCvConn();
           renderAutoHub();
-          cvSetMsg("ok", "Đã kết nối Canva" + (cvTokens && cvTokens.account ? " — tài khoản " + cvTokens.account : "") + ". Từ giờ app tự tải ảnh lên Uploads và tạo thiết kế PPT trong Canva, không cần thao tác tay.");
-          log('Đã kết nối Canva<span class="ok">' + (cvTokens && cvTokens.account ? " — tài khoản " + esc(cvTokens.account) : "") + '</span>: khi chọn “Canva — AI thiết kế”, app tự tải ảnh lên Uploads + tạo thiết kế PPT ngay trong Canva.');
+          cvSetMsg("ok", "Đã kết nối Canva" + (cvTokens && cvTokens.account ? " — tài khoản " + cvTokens.account : "") + ". Từ giờ app tự dựng bản PPT hoàn chỉnh và đưa lên Canva thành thiết kế thật, không cần thao tác tay.");
+          log('Đã kết nối Canva<span class="ok">' + (cvTokens && cvTokens.account ? " — tài khoản " + esc(cvTokens.account) : "") + '</span>: khi chọn “Canva — AI thiết kế”, app tự dựng bản PPT hoàn chỉnh + đưa lên Canva thành thiết kế thật.');
         } catch(e){
           cvSetMsg("err", e && e.message ? e.message : "Kết nối Canva thất bại.");
         } finally {
@@ -6464,6 +6529,36 @@
         }
         if(job.status === "success" && job.result && job.result.design) return job.result.design;
         throw new Error("Canva điền mẫu thất bại" + (job.error && job.error.message ? ": " + job.error.message : "") + ".");
+      }
+      /* ---- Import file .pptx hoàn chỉnh vào Canva (tạo thiết kế thật) ----
+         POST /rest/v1/imports gửi thẳng bytes của file .pptx app đã dựng
+         (đủ slide / ảnh / chữ) kèm header Import-Metadata (tên file mã
+         hoá base64), Content-Type đúng của .pptx; poll GET
+         /rest/v1/imports/{id} tới khi job xong → job.result.designs[0]
+         là thiết kế Canva thật, mở ra sửa được ngay. Cần scope
+         design:content:write — đã có sẵn trong CV_SCOPES. */
+      async function cvImportDesign(blob, title){
+        var fname = String(title || "Bai-thuyet-trinh").replace(/[\\/:*?"<>|]+/g, "-") + ".pptx";
+        var meta = JSON.stringify({ name_base64: cvB64Utf8(fname) });
+        var data = await cvApi("/imports", {
+          method: "POST",
+          headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.presentationml.presentation", "Import-Metadata": meta },
+          body: blob
+        });
+        var job = data && data.job;
+        if(!job || !job.id) throw new Error("Canva không nhận được file PPT để import.");
+        for(var i = 0; i < 60; i++){
+          if(job.status === "success"){
+            var ds = job.result && job.result.designs;
+            if(ds && ds.length) return ds[0];
+            throw new Error("Canva import xong nhưng không trả về thiết kế nào.");
+          }
+          if(job.status === "failed") break;
+          await wait(2000);
+          var d2 = await cvApi("/imports/" + encodeURIComponent(job.id), { method: "GET" });
+          job = (d2 && d2.job) || job;
+        }
+        throw new Error("Canva import file PPT thất bại" + (job.error && job.error.message ? ": " + job.error.message : "") + ".");
       }
       /* Ghép dữ liệu autofill từ dataset của mẫu: ô ảnh (type image, vd
          IMG_01…) nhận asset đã tải lên theo thứ tự; ô chữ nhận tiêu đề
@@ -6948,12 +7043,17 @@
       }
       /* ---- Nguồn “Canva — AI thiết kế”: toàn trình trong Canva ----
          App dùng kết nối Canva đã lưu (module KẾT NỐI CANVA ở trên) để
-         đẩy thẳng từng ảnh đã chọn (state.images sau bước lọc) lên
-         Uploads của tài khoản Canva qua Canva Connect API — không gói
-         ZIP, không thao tác tay. Sau đó app tạo luôn thiết kế PPT
-         trong Canva: có Brand Template ID có ô dữ liệu ảnh thì autofill
-         ảnh + chữ vào mẫu; không có thì tạo presentation mới theo chủ
-         đề và báo rõ ảnh chưa tự chèn được vào thiết kế. */
+         tạo thiết kế PPT HOÀN CHỈNH ngay trong Canva — không gói ZIP,
+         không thao tác tay, không còn thiết kế vỏ trống:
+         - Có Brand Template ID và mẫu có ĐỦ ô ảnh cho toàn bộ ảnh đã
+           chọn → tải ảnh lên Uploads theo NHÓM THƯ MỤC CON (hết nhóm
+           này mới sang nhóm sau — mỗi nhóm = 1 slide) rồi autofill
+           ảnh + chữ vào mẫu.
+         - Còn lại (không có mẫu / mẫu thiếu ô ảnh) → app chạy pipeline
+           dựng bản PPT hoàn chỉnh ngay trong app (dịch + bố cục theo
+           mẫu + mỗi thư mục con 1 slide) rồi import thẳng file .pptx
+           vào Canva qua POST /rest/v1/imports: Canva mở thành thiết
+           kế thật, đủ slide / ảnh / chữ, sửa được ngay. */
       function autoDownloadBlob(blob, name){
         var url = URL.createObjectURL(blob);
         var a = document.createElement("a");
@@ -6984,81 +7084,115 @@
         return "jpg";
       }
       async function autoCanvaAiDesign(){
-        autoSetStep(3, "run", "Đang soạn nội dung cho Canva…");
         var inf = info();
         var topic = (inf.name || "").trim();
         var title = topic || "Bài thuyết trình sự kiện";
-        autoSetStep(3, "done", topic ? "Chủ đề: " + topic : "Theo nội dung sự kiện");
         log("Workflow tự động: nguồn thiết kế = <b>Canva — AI thiết kế</b> — chủ đề: “" + esc(title) + "”.");
         /* Bắt buộc đã kết nối Canva: chưa kết nối thì dừng ngay và chỉ
            đúng chỗ kết nối — không gói ZIP, không bước tay nào. */
         await cvEnsureToken();
-        /* Bước 4a — đẩy thẳng từng ảnh đã chọn lên Uploads của Canva */
-        autoSetStep(4, "run", "Đang tải ảnh lên Canva…");
-        var assetIds = [], upOk = 0, upFail = 0;
-        for(var i = 0; i < state.images.length; i++){
-          var im = state.images[i];
-          autoSetStep(4, "run", "Đang tải ảnh " + (i + 1) + "/" + state.images.length + " lên Canva…");
-          var blob = await autoUrlToBlob(im.dataUrl);
-          if(!blob){ upFail++; continue; }
-          var base = String(im.name || ("anh-" + (i + 1))).replace(/\.[a-z0-9]{3,4}$/i, "").replace(/[\\/:*?"<>|]+/g, "-");
-          var num = String(i + 1); if(num.length < 2) num = "0" + num;
-          try {
-            var asset = await cvUploadAsset(blob, num + "-" + base + "." + autoImgExt(im.name, blob));
-            if(asset && asset.id){ assetIds.push(asset.id); upOk++; }
-            else upFail++;
-          } catch(e){
-            upFail++;
-            log('<span class="err">Tải ảnh “' + esc(im.name || "") + '” lên Canva lỗi: ' + esc(e && e.message ? e.message : "lỗi không xác định") + '</span>', "err");
-          }
-        }
-        if(!upOk) throw new Error("Chưa tải được ảnh nào lên Canva — kiểm tra kết nối Canva rồi chạy lại.");
-        log("Workflow tự động: đã tải <b>" + upOk + " ảnh</b> thẳng lên Uploads của Canva" + (upFail ? " (" + upFail + " ảnh lỗi — xem nhật ký)" : "") + ".");
-        /* Bước 4b — tạo luôn thiết kế PPT trong Canva: có Brand Template
-           có ô dữ liệu ảnh → autofill ảnh + chữ vào mẫu; không có →
-           tạo presentation mới theo chủ đề. */
-        autoSetStep(4, "run", "Đang tạo thiết kế PPT trong Canva…");
-        var design = null, viaTemplate = false, filledImgs = 0, imgFields = 0, tplNote = "";
+        /* ---- Đường 1: Brand Template ĐỦ ô ảnh cho toàn bộ ảnh ----
+           Chỉ điền mẫu khi mẫu chứa hết được mọi ảnh đã chọn (thiếu ô
+           là mất ảnh). Tải ảnh lên Uploads theo NHÓM THƯ MỤC CON trước
+           (hết nhóm này mới sang nhóm sau — mỗi nhóm = 1 slide) rồi
+           autofill ảnh + chữ vào mẫu. */
         var tplId = cvTemplateId();
+        var tplNote = "";
+        var tplDataset = null;
         if(tplId){
           try {
-            var ds = await cvApi("/brand-templates/" + encodeURIComponent(tplId) + "/dataset", { method: "GET" });
-            var built = cvBuildAutofillData(ds && ds.dataset, assetIds, title, inf.content || "");
-            imgFields = built.imgFields;
-            if(imgFields > 0){
-              design = await cvAutofillDesign(tplId, title, built.data);
-              viaTemplate = true;
-              filledImgs = built.filledImgs;
-            } else {
-              tplNote = "Mẫu Canva đã khai báo không có ô dữ liệu ảnh nào nên app tạo thiết kế mới theo chủ đề thay vì điền mẫu.";
-            }
+            var dsRes = await cvApi("/brand-templates/" + encodeURIComponent(tplId) + "/dataset", { method: "GET" });
+            var probe = cvBuildAutofillData(dsRes && dsRes.dataset, [], title, inf.content || "");
+            if(probe.imgFields > 0 && probe.imgFields >= state.images.length) tplDataset = dsRes.dataset;
+            else tplNote = "Mẫu Canva đã khai báo chỉ có " + probe.imgFields + " ô ảnh — ít hơn " + state.images.length + " ảnh cần đưa lên, điền mẫu sẽ mất ảnh.";
           } catch(e){
-            tplNote = "Không dùng được mẫu Canva đã khai báo (" + (e && e.message ? e.message : "lỗi không xác định") + ") nên app tạo thiết kế mới theo chủ đề.";
+            tplNote = "Không đọc được mẫu Canva đã khai báo (" + (e && e.message ? e.message : "lỗi không xác định") + ").";
           }
         }
-        if(!design) design = await cvCreateDesign(title);
+        if(tplDataset){
+          autoSetStep(3, "done", topic ? "Chủ đề: " + topic : "Theo nội dung sự kiện");
+          autoSetStep(4, "run", "Đang tải ảnh lên Canva…");
+          var groups = imageFolderGroups(state.images);
+          var ordered = [];
+          groups.forEach(function(g){ g.images.forEach(function(im){ ordered.push(im); }); });
+          var namedGroups = groups.filter(function(g){ return !!g.name; });
+          if(namedGroups.length >= 2){
+            log("Workflow tự động: nhóm ảnh theo thư mục con trước khi điền mẫu — " + namedGroups.map(function(g){ return "“" + esc(g.name) + "” " + g.images.length + " ảnh"; }).join(" · ") + " (mỗi nhóm = 1 slide, tải lên theo đúng thứ tự nhóm).");
+          }
+          var assetIds = [], upOk = 0, upFail = 0;
+          for(var i = 0; i < ordered.length; i++){
+            var im = ordered[i];
+            autoSetStep(4, "run", "Đang tải ảnh " + (i + 1) + "/" + ordered.length + " lên Canva…");
+            var blob = await autoUrlToBlob(im.dataUrl);
+            if(!blob){ upFail++; continue; }
+            var base = String(im.name || ("anh-" + (i + 1))).replace(/\.[a-z0-9]{3,4}$/i, "").replace(/[\\/:*?"<>|]+/g, "-");
+            var num = String(i + 1); if(num.length < 2) num = "0" + num;
+            try {
+              var asset = await cvUploadAsset(blob, num + "-" + base + "." + autoImgExt(im.name, blob));
+              if(asset && asset.id){ assetIds.push(asset.id); upOk++; }
+              else upFail++;
+            } catch(e){
+              upFail++;
+              log('<span class="err">Tải ảnh “' + esc(im.name || "") + '” lên Canva lỗi: ' + esc(e && e.message ? e.message : "lỗi không xác định") + '</span>', "err");
+            }
+          }
+          if(!upOk) throw new Error("Chưa tải được ảnh nào lên Canva — kiểm tra kết nối Canva rồi chạy lại.");
+          log("Workflow tự động: đã tải <b>" + upOk + " ảnh</b> thẳng lên Uploads của Canva" + (upFail ? " (" + upFail + " ảnh lỗi — xem nhật ký)" : "") + ".");
+          autoSetStep(4, "run", "Đang điền ảnh + chữ vào mẫu Canva…");
+          var built = cvBuildAutofillData(tplDataset, assetIds, title, inf.content || "");
+          var design1 = await cvAutofillDesign(tplId, title, built.data);
+          var editUrl1 = (design1.urls && (design1.urls.edit_url || design1.urls.view_url)) || "https://www.canva.com/";
+          autoSetStep(4, "done", "Đã tạo thiết kế trong Canva từ mẫu");
+          autoSetStep(5, "warn", "Mở link thiết kế để duyệt");
+          autoSetStep(6, "warn", "Xuất .pptx ngay trong Canva khi cần");
+          autoSetStep(7, "warn", "Thiết kế nằm trên Canva");
+          autoSetBadge("done", "Đã tạo xong PPT trong Canva");
+          autoSetMsg("ok", "Hoàn thành trong <b>Canva</b>: đã tải <b>" + upOk + " ảnh</b> lên Uploads" + (upFail ? " (" + upFail + " ảnh lỗi)" : "") + " theo nhóm thư mục con và tự điền <b>" + built.filledImgs + "/" + built.imgFields + " ô ảnh</b> của mẫu + chữ theo nội dung sự kiện — thiết kế <b>“" + esc(title) + "”</b> đã hoàn chỉnh trong Canva. <a href=\"" + esc(editUrl1) + "\" target=\"_blank\" rel=\"noopener\">Mở thiết kế trong Canva</a>");
+          log('<span class="iter">══ Workflow tự động: đã điền mẫu Canva “' + esc(title) + '” (' + built.filledImgs + ' ô ảnh) ══</span> <a href="' + esc(editUrl1) + '" target="_blank" rel="noopener">Mở thiết kế Canva</a>');
+          notifyDone({
+            kind: "ok",
+            title: "Đã tạo xong PPT trong Canva",
+            body: "Đã tải " + upOk + " ảnh lên Canva theo nhóm thư mục con và tự điền vào mẫu “" + esc(title) + "” — mở thiết kế ra xem và sửa ngay.",
+            actions: [{ label: "Mở thiết kế Canva", fn: function(){ window.open(editUrl1, "_blank"); } }]
+          });
+          return;
+        }
+        /* ---- Đường 2: dựng bản PPT hoàn chỉnh trong app rồi import ----
+           Không có mẫu, hoặc mẫu thiếu ô ảnh: chạy pipeline dựng slide
+           ngay trong app (dịch tiếng Nhật + bố cục theo mẫu đã chọn +
+           mỗi thư mục con đúng 1 slide mang tên thư mục), xuất .pptx
+           rồi import thẳng vào Canva — thiết kế thật, đủ slide / ảnh /
+           chữ, không còn vỏ trống như đường tạo presentation mới. */
+        if(tplNote) log("Workflow tự động: " + esc(tplNote) + " App chuyển sang dựng bản PPT hoàn chỉnh rồi import vào Canva để không thiếu ảnh nào.");
+        autoSetStep(3, "run", "Đang dịch + soạn nội dung…");
+        autoSetStep(4, "run", "Đang dựng slide…");
+        if(canvaState.selected){ state.template = canvaState.selected; buildTemplates(); }
+        await runLoop();
+        if(state.phase === "error" || !state.slides.length){
+          autoSetStep(3, "err", "Dừng ở kiểm tra dữ liệu");
+          throw new Error("Chưa dựng được slide trong app — xem Nhật ký chạy để biết chi tiết rồi chạy lại.");
+        }
+        autoSetStep(3, "done", "Xong — " + trMethodName(getTranslateMethod()));
+        var fails = state.qa.filter(function(q){ return q.status === "fail"; }).length;
+        autoSetStep(4, "run", "Đang đưa bản PPT hoàn chỉnh lên Canva…");
+        var exp = await autoExportPptx();
+        var design = await cvImportDesign(exp.blob, title);
         var editUrl = (design.urls && (design.urls.edit_url || design.urls.view_url)) || "https://www.canva.com/";
-        autoSetStep(4, "done", viaTemplate ? "Đã tạo thiết kế trong Canva từ mẫu" : "Đã tạo thiết kế mới trong Canva");
-        autoSetStep(5, "warn", "Mở link thiết kế để duyệt");
-        autoSetStep(6, "warn", "Xuất .pptx ngay trong Canva khi cần");
+        autoSetStep(4, "done", "Đã tạo thiết kế hoàn chỉnh trong Canva");
+        autoSetStep(5, "warn", fails ? ("QA còn " + fails + " lỗi — mở thiết kế để duyệt") : "Mở link thiết kế để duyệt");
+        autoSetStep(6, "done", "Đã xuất .pptx: " + exp.name);
         autoSetStep(7, "warn", "Thiết kế nằm trên Canva");
         autoSetBadge("done", "Đã tạo xong PPT trong Canva");
-        var imgNote = viaTemplate
-          ? "App đã tự điền <b>" + filledImgs + "/" + imgFields + " ô ảnh</b> của mẫu bằng ảnh vừa tải lên" + (assetIds.length > filledImgs ? " (còn " + (assetIds.length - filledImgs) + " ảnh nằm trong Uploads — mẫu không còn ô ảnh trống)" : "") + " và điền chữ theo nội dung sự kiện."
-          : "Ảnh đã nằm trong <b>Uploads</b> của Canva nhưng <b>chưa tự chèn được vào thiết kế</b> — Canva API không chèn ảnh vào thiết kế tạo mới; muốn app tự điền ảnh vào đúng ô, khai báo Brand Template ID có ô ảnh IMG_01… ở khối Kết nối Canva. " + (tplNote ? esc(tplNote) + " " : "");
-        autoSetMsg("ok", "Hoàn thành trong <b>Canva</b>: đã tải <b>" + upOk + " ảnh</b> lên Uploads" + (upFail ? " (" + upFail + " ảnh lỗi)" : "") + " và tạo xong thiết kế <b>“" + esc(title) + "”</b>. " + imgNote + " <a href=\"" + esc(editUrl) + "\" target=\"_blank\" rel=\"noopener\">Mở thiết kế trong Canva</a>");
-        log('<span class="iter">══ Workflow tự động: đã tải ' + upOk + ' ảnh lên Canva và tạo thiết kế “' + esc(title) + '” (' + (viaTemplate ? "tự điền vào mẫu" : "thiết kế mới theo chủ đề") + ') ══</span>');
-        var briefTxt = "Chủ đề thiết kế PPT: " + title + "\n\n" + (inf.content || "");
+        autoSetMsg("ok", "Hoàn thành trong <b>Canva</b>: app đã dựng bản PPT hoàn chỉnh <b>" + state.slides.length + " slide</b> (đủ ảnh + chữ" + (state.folderMode ? ", mỗi thư mục con đúng 1 slide mang tên thư mục" : "") + ") rồi đưa thẳng lên Canva thành thiết kế <b>“" + esc(title) + "”</b> — mở ra là thấy đủ slide, sửa được ngay. Bản .pptx <b>“" + esc(exp.name) + "”</b> cũng đã tải xuống máy." + (fails ? " QA còn " + fails + " lỗi — xem báo cáo QA ở mục Kiểm duyệt." : "") + " <a href=\"" + esc(editUrl) + "\" target=\"_blank\" rel=\"noopener\">Mở thiết kế trong Canva</a>");
+        log('<span class="iter">══ Workflow tự động: đã đưa bản PPT hoàn chỉnh “' + esc(title) + '” (' + state.slides.length + ' slide) lên Canva ══</span> <a href="' + esc(editUrl) + '" target="_blank" rel="noopener">Mở thiết kế Canva</a>');
         notifyDone({
           kind: "ok",
           title: "Đã tạo xong PPT trong Canva",
-          body: "Đã tải " + upOk + " ảnh lên Uploads và tạo thiết kế “" + esc(title) + "” ngay trong tài khoản Canva của bạn" + (viaTemplate ? " — ảnh + chữ đã tự điền vào mẫu." : " — ảnh chưa tự chèn vào thiết kế (xem thông báo ở hub)."),
-          actions: [
-            { label: "Mở thiết kế Canva", fn: function(){ window.open(editUrl, "_blank"); } },
-            { label: "Sao chép chủ đề", fn: function(){ try { if(navigator.clipboard) navigator.clipboard.writeText(briefTxt); } catch(e){} } }
-          ]
+          body: "Bản PPT hoàn chỉnh " + state.slides.length + " slide đã thành thiết kế thật trong tài khoản Canva của bạn — mở ra xem và sửa ngay.",
+          actions: [{ label: "Mở thiết kế Canva", fn: function(){ window.open(editUrl, "_blank"); } }]
         });
       }
+
       /* ---- Chạy toàn trình A→Z ---- */
       async function autoRunFull(){
         if(autoBusy) return;
@@ -7122,8 +7256,10 @@
           autoSetStep(2, "done", "Giữ " + state.images.length + " ảnh đẹp" + (scanState.total ? " · loại " + (scanState.bad + scanState.dup) + " ảnh xấu/trùng" : ""));
           log("Workflow tự động: AI phân tích ảnh xong — giữ <b>" + state.images.length + " ảnh</b>" + (scanState.total ? " (quét " + scanState.total + " ảnh: bỏ " + scanState.bad + " ảnh xấu, " + scanState.dup + " ảnh trùng — chi tiết + lý do ở báo cáo quét)" : "") + ".");
           if(autoCfg.templateSource === "canvaai"){
-            /* Nguồn “Canva — AI thiết kế”: không dựng slide trong app —
-               gói ảnh đã chọn + chủ đề nội dung rồi bàn giao cho Canva AI. */
+            /* Nguồn “Canva — AI thiết kế”: kết thúc trong Canva — điền
+               Brand Template khi mẫu đủ ô ảnh, còn lại dựng bản PPT
+               hoàn chỉnh trong app rồi import vào Canva thành thiết
+               kế thật (đủ slide / ảnh / chữ). */
             await autoCanvaAiDesign();
             return;
           }
