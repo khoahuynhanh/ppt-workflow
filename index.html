@@ -6124,7 +6124,8 @@
          + profile:read) → app lưu access/refresh token trong trình
          duyệt, hết hạn thì tự làm mới bằng refresh token, không hỏi lại.
          Có token, app gọi thẳng Canva Connect API:
-         - Tải ảnh lên Uploads: POST /rest/v1/assets/upload (kèm poll job).
+         - Tải ảnh lên Uploads: POST /rest/v1/asset-uploads
+           (Content-Type: application/octet-stream, kèm poll job).
          - Tạo thiết kế từ mẫu thương hiệu có ô dữ liệu (IMG_01…):
            GET /rest/v1/brand-templates/{id}/dataset rồi
            POST /rest/v1/autofills (kèm poll job) — ảnh + chữ tự điền.
@@ -6380,15 +6381,21 @@
         log("Đã ngắt kết nối Canva.");
       }
       /* ---- Tải 1 ảnh lên Uploads của Canva (tạo asset, chờ job xong) ---- */
+      /* Cổng tải ảnh đúng của Canva Connect API là POST /rest/v1/asset-uploads
+         và BẮT BUỘC gửi Content-Type: application/octet-stream kèm header
+         Asset-Upload-Metadata (tên file mã hóa base64). Cổng cũ
+         /rest/v1/assets/upload không tồn tại — Canva từ chối mọi yêu cầu
+         tới đó. Kiểm tra job: GET /rest/v1/asset-uploads/{id}. */
       async function cvUploadAsset(blob, name){
         var meta = JSON.stringify({ name_base64: cvB64Utf8(name) });
-        var data = await cvApi("/assets/upload", { method: "POST", headers: { "Content-Type": "application/octet-stream", "Asset-Upload-Metadata": meta }, body: blob });
+        var body = blob && blob.type === "application/octet-stream" ? blob : new Blob([blob], { type: "application/octet-stream" });
+        var data = await cvApi("/asset-uploads", { method: "POST", headers: { "Content-Type": "application/octet-stream", "Asset-Upload-Metadata": meta }, body: body });
         var job = data && data.job;
         if(!job || !job.id) throw new Error("Canva không nhận được file “" + name + "”.");
         if(job.status === "success" && job.asset) return job.asset;
         for(var i = 0; i < 60; i++){
           await wait(1500);
-          var d2 = await cvApi("/assets/upload-jobs/" + encodeURIComponent(job.id), { method: "GET" });
+          var d2 = await cvApi("/asset-uploads/" + encodeURIComponent(job.id), { method: "GET" });
           var j2 = d2 && d2.job;
           if(!j2) break;
           if(j2.status === "success") return j2.asset || {};
