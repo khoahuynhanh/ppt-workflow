@@ -562,7 +562,11 @@
         font-size:21px;font-weight:800;color:#176c2f}
       .success-banner p{margin:9px 0 15px;font-size:14px;color:var(--ink2)}
       .success-banner .up-row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;max-width:640px;margin:0 auto}
-      .success-banner .up-row .btn{flex:1;min-width:240px;justify-content:center}
+      .success-banner .up-row .btn{flex:1;min-width:240px;justify-content:center;color:#fff}
+      .success-banner .up-row .btn:hover{color:#fff}
+      .success-banner .up-row .btn svg{color:#fff}
+      #btnDownload,#btnUploadDrive{color:#fff}
+      #btnDownload svg,#btnUploadDrive svg{color:#fff}
 
       /* ---------- Workflow tự động A→Z (hub) ---------- */
       .auto-hub{background:var(--panel);border:1px solid var(--line);color:var(--ink);border-radius:var(--radius);
@@ -2823,6 +2827,11 @@
            lớn nhất, tiêu đề phần chính lớn hơn phần phụ, các tiêu đề
            cùng mức thì cùng cỡ chữ (đồng bộ). */
         var tPx = titlePx(slideTitlePt(s, imgs.length).pt);
+        /* Màu chữ ĐÃ chỉnh tương phản — dùng chung slideTextColors()
+           với file .pptx: bản nháp hiện đúng màu sẽ xuất ra, theme
+           sáng không còn chữ trắng trên nền sáng ngay từ bản nháp. */
+        var tc = slideTextColors(s, t);
+        var tcDark = slideTextColors(s, t, "000000"); /* chữ nằm trên dải phủ tối của bìa ảnh toàn trang */
         if(s.type === "cover"){
           var im = imgs[0] || null;
           var coverGrid = imgs.length > 1 ? '<div class="cv-img">' + cellsHTML(imgs, areaVariant(imgs.length, lk === "top" || lk === "full", 0)) + '</div>' : '';
@@ -2830,16 +2839,16 @@
             return '<div class="slide sl-cover layout-full' + (im ? "" : " noimg") + '" style="background:' + cov + ';background-image:url(' + im.dataUrl + ');background-size:cover;background-position:center">' +
               '<div class="cv-text">' +
                 '<div class="cv-kicker jp">イベントレポート</div>' +
-                '<div class="s-title jp" style="font-size:' + tPx + 'px" contenteditable="true" data-f="title" data-i="' + idx + '">' + titleRunsHTML(s, acc) + '</div>' +
+                '<div class="s-title jp" style="font-size:' + tPx + 'px" contenteditable="true" data-f="title" data-i="' + idx + '">' + titleRunsHTML(s, "#" + tcDark.accent) + '</div>' +
                 '<div class="cv-meta jp" contenteditable="true" data-f="body" data-i="' + idx + '">' + esc(s.body) + '</div>' +
               '</div>' +
             '</div>';
           }
           var coverCls = lk === "split" ? " layout-split" : (lk === "top" ? " layout-top" : "");
-          return '<div class="slide sl-cover' + coverCls + (im ? "" : " noimg") + '" style="background:' + cov + '">' +
+          return '<div class="slide sl-cover' + coverCls + (im ? "" : " noimg") + '" style="background:' + cov + ';color:#' + tc.base + '">' +
             '<div class="cv-text">' +
               '<div class="cv-kicker jp">イベントレポート</div>' +
-              '<div class="s-title jp" style="font-size:' + tPx + 'px" contenteditable="true" data-f="title" data-i="' + idx + '">' + titleRunsHTML(s, acc) + '</div>' +
+              '<div class="s-title jp" style="font-size:' + tPx + 'px" contenteditable="true" data-f="title" data-i="' + idx + '">' + titleRunsHTML(s, "#" + tc.accent) + '</div>' +
               '<div class="cv-meta jp" contenteditable="true" data-f="body" data-i="' + idx + '">' + esc(s.body) + '</div>' +
             '</div>' +
             (imgs.length > 1 ? coverGrid : (im ? '<div class="cv-img" style="background-image:url(' + im.dataUrl + ')"></div>' : '')) +
@@ -2853,21 +2862,21 @@
           return '<div class="slide sl-photo">' +
             (imgs.length ? '<div class="ph-area">' + cellsHTML(imgs, pVariant) + '</div>'
                : '<div class="ph-missing">Slide thiếu ảnh</div>') +
-            '<div class="ph-cap"><span class="n" style="background:' + acc + '">PHOTO</span>' +
+            '<div class="ph-cap"><span class="n" style="background:' + acc + ';color:#' + fitTextColor("FFFFFF", t.accent, 3) + '">PHOTO</span>' +
               '<span class="jp" contenteditable="true" data-f="body" data-i="' + idx + '">' + esc(s.body) + '</span></div>' +
           '</div>';
         }
         if(s.type === "closing"){
           var cim = imgs[0] || null;
           if(imgs.length > 1){
-            return '<div class="slide sl-closing" style="background:' + cov + '">' +
-              '<div class="s-title jp" style="font-size:' + tPx + 'px" contenteditable="true" data-f="title" data-i="' + idx + '">' + titleRunsHTML(s, acc) + '</div>' +
+            return '<div class="slide sl-closing" style="background:' + cov + ';color:#' + tc.base + '">' +
+              '<div class="s-title jp" style="font-size:' + tPx + 'px" contenteditable="true" data-f="title" data-i="' + idx + '">' + titleRunsHTML(s, "#" + tc.accent) + '</div>' +
               '<div class="s-body jp" contenteditable="true" data-f="body" data-i="' + idx + '">' + esc(s.body) + '</div>' +
               '<div class="cls-area">' + cellsHTML(imgs, areaVariant(imgs.length, true, 3)) + '</div>' +
             '</div>';
           }
-          return '<div class="slide sl-closing' + (cim ? " has-bg" : "") + '" style="background:' + cov + (cim ? ';background-image:linear-gradient(rgba(0,0,0,.45),rgba(0,0,0,.45)),url(' + cim.dataUrl + ');background-size:cover;background-position:center' : '') + '">' +
-            '<div class="s-title jp" style="font-size:' + tPx + 'px" contenteditable="true" data-f="title" data-i="' + idx + '">' + titleRunsHTML(s, acc) + '</div>' +
+          return '<div class="slide sl-closing' + (cim ? " has-bg" : "") + '" style="color:' + (cim ? "#fff" : "#" + tc.base) + ';background:' + cov + (cim ? ';background-image:linear-gradient(rgba(0,0,0,.45),rgba(0,0,0,.45)),url(' + cim.dataUrl + ');background-size:cover;background-position:center' : '') + '">' +
+            '<div class="s-title jp" style="font-size:' + tPx + 'px" contenteditable="true" data-f="title" data-i="' + idx + '">' + titleRunsHTML(s, "#" + tc.accent) + '</div>' +
             '<div class="s-body jp" contenteditable="true" data-f="body" data-i="' + idx + '">' + esc(s.body) + '</div>' +
           '</div>';
         }
@@ -2884,7 +2893,7 @@
         return '<div class="slide sl-content' + contentCls + '">' +
           '<div class="ct-text">' +
             '<div class="bar" style="background:' + prim + '"></div>' +
-            '<div class="s-title jp" style="color:' + prim + ';font-size:' + tPx + 'px" contenteditable="true" data-f="title" data-i="' + idx + '">' + titleRunsHTML(s, acc) + '</div>' +
+            '<div class="s-title jp" style="color:#' + tc.base + ';font-size:' + tPx + 'px" contenteditable="true" data-f="title" data-i="' + idx + '">' + titleRunsHTML(s, "#" + tc.accent) + '</div>' +
             '<div class="s-body jp" contenteditable="true" data-f="body" data-i="' + idx + '">' + esc(s.body) + '</div>' +
           '</div>' + imgPart +
         '</div>';
@@ -3914,6 +3923,69 @@
         });
         return runsFromRanges(t, merged);
       }
+      /* ===== KIỂM TRA TƯƠNG PHẢN MÀU CHỮ / NỀN SLIDE =====
+         Màu theme lấy từ file mẫu .pptx của người dùng (accent1 / dk1
+         trong theme1.xml) hoặc từ phong cách có sẵn có thể là màu SÁNG
+         (vàng FFC000, xanh nhạt 8EAADB, vàng nhạt FFD43B…): dùng thẳng
+         làm màu chữ sẽ thành chữ trắng trên nền vàng / chữ vàng nhạt
+         trên nền trắng — tiêu đề "biến mất" khi mở file hoặc khi import
+         lên Canva dù chữ vẫn có trong file. Mọi màu chữ tiêu đề vì vậy
+         đều qua fitTextColor(): giữ nguyên nếu tương phản đủ; chưa đủ
+         thì pha dần về phía xa nền (nền sáng → chữ tối đi, nền tối →
+         chữ sáng lên) cho tới khi đạt tỉ lệ tối thiểu; màu trắng tinh
+         không pha được nữa thì đổi sang xanh đen 1F2A44. Bản nháp, file
+         .pptx và QA dùng CHUNG slideTextColors() nên ba nơi luôn khớp. */
+      function hexToRgbArr(hex){
+        var h = String(hex || "").replace(/^#/, "");
+        if(!/^[0-9A-Fa-f]{6}$/.test(h)) return null;
+        return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+      }
+      function rgbArrToHex(rgb){
+        return rgb.map(function(v){ var s = Math.max(0, Math.min(255, Math.round(v))).toString(16).toUpperCase(); return s.length < 2 ? "0" + s : s; }).join("");
+      }
+      function relLum(hex){
+        var rgb = hexToRgbArr(hex);
+        if(!rgb) return 0;
+        var f = function(v){ v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+        return 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]);
+      }
+      function contrastRatio(hexA, hexB){
+        var la = relLum(hexA), lb = relLum(hexB);
+        var hi = Math.max(la, lb), lo = Math.min(la, lb);
+        return (hi + 0.05) / (lo + 0.05);
+      }
+      /* Màu chữ ĐỌC ĐƯỢC trên nền bgHex: tương phản >= minRatio (3.0 cho
+         chữ tiêu đề lớn / in đậm) thì giữ nguyên; chưa đủ thì pha màu
+         gốc ra xa nền theo từng nấc cho tới khi đạt; vẫn không đạt thì
+         lấy trắng / xanh đen 1F2A44 — màu nào tương phản cao hơn. */
+      function fitTextColor(hex, bgHex, minRatio){
+        var rgb = hexToRgbArr(hex), bg = hexToRgbArr(bgHex);
+        if(!rgb || !bg) return hex;
+        var min = minRatio || 3;
+        if(contrastRatio(hex, bgHex) >= min) return hexToRgbArr(hex) ? rgbArrToHex(rgb) : hex;
+        var dir = relLum(hex) >= relLum(bgHex) ? [255, 255, 255] : [0, 0, 0];
+        for(var i = 1; i <= 24; i++){
+          var f = i / 24;
+          var c = rgb.map(function(v, k){ return v + (dir[k] - v) * f; });
+          var h = rgbArrToHex(c);
+          if(contrastRatio(h, bgHex) >= min) return h;
+        }
+        return contrastRatio("FFFFFF", bgHex) >= contrastRatio("1F2A44", bgHex) ? "FFFFFF" : "1F2A44";
+      }
+      /* Cặp màu chữ tiêu đề ĐÃ CHỈNH TƯƠNG PHẢN của 1 slide: bìa / kết
+         thúc = chữ trên nền coverBg (gốc: trắng + accent); slide nội
+         dung = chữ trên nền trắng (gốc: primary + accent). bgOverride
+         dùng khi chữ nằm trên dải phủ đen (bìa ảnh toàn trang). */
+      function slideTextColors(s, t, bgOverride){
+        var onColor = !!s && (s.type === "cover" || s.type === "closing");
+        var bg = bgOverride || (onColor ? t.coverBg : "FFFFFF");
+        var baseRaw = onColor ? "FFFFFF" : t.primary;
+        return {
+          bg: bg,
+          base: fitTextColor(baseRaw, bg, 3),
+          accent: fitTextColor(t.accent, bg, 3)
+        };
+      }
       /* Runs in đậm của 1 slide: ưu tiên spans đã tính ở Bước 3 (do AI
          hoặc quy tắc) nếu tiêu đề chưa bị sửa; người dùng sửa tiêu đề
          trong bản nháp thì tự tính lại bằng quy tắc trong app. */
@@ -4468,6 +4540,37 @@
           status: longTitles.length ? "warn" : "pass",
           label: "Độ dài tiêu đề slide",
           detail: longTitles.length ? (longTitles.length + " tiêu đề dài hơn 48 ký tự.") : "Tiêu đề các slide đều trong giới hạn 48 ký tự."
+        });
+        /* slide (trừ slide ảnh) không có tiêu đề: bìa / nội dung / kết
+           thúc thiếu tiêu đề là lỗi trình bày thật — cảnh báo rõ số
+           slide để người dùng bổ sung ngay trên bản nháp */
+        var noTitle = [];
+        state.slides.forEach(function(s, i){ if(s.type !== "photo" && !(s.title || "").trim()) noTitle.push(i + 1); });
+        qa.push({
+          status: noTitle.length ? "warn" : "pass",
+          label: "Tiêu đề slide không để trống",
+          detail: noTitle.length ? ("Slide " + noTitle.join(", ") + " chưa có tiêu đề — bấm thẳng vào khung tiêu đề trên bản nháp để bổ sung trước khi xuất file.")
+                                  : "Mọi slide bìa / nội dung / kết thúc đều có tiêu đề (slide ảnh dùng chú thích thay tiêu đề)."
+        });
+        /* tương phản màu chữ tiêu đề với nền slide: màu theme gốc của
+           mẫu (nhất là mẫu .pptx tự quét — accent1 / dk1 có thể rất
+           sáng) mà không đọc rõ trên nền của slide thì bản nháp và
+           file .pptx đã TỰ CHỈNH màu chữ qua slideTextColors() —
+           QA liệt kê các slide đã chỉnh để người dùng biết vì sao
+           màu chữ khác màu theme gốc */
+        var contrastFixed = [];
+        state.slides.forEach(function(s, i){
+          if(s.type === "photo") return;
+          var onColor = (s.type === "cover" || s.type === "closing");
+          var rawBase = onColor ? "FFFFFF" : tplNow.primary;
+          var tcNow = slideTextColors(s, tplNow);
+          if(tcNow.base !== rawBase || tcNow.accent !== tplNow.accent) contrastFixed.push(i + 1);
+        });
+        qa.push({
+          status: contrastFixed.length ? "warn" : "pass",
+          label: "Tương phản màu chữ tiêu đề / nền slide",
+          detail: contrastFixed.length ? ("Slide " + contrastFixed.join(", ") + ": màu chữ theo theme gốc (#" + tplNow.primary + " / #" + tplNow.accent + ") không đủ tương phản với nền slide nên bản nháp và file .pptx đã tự đổi sang tông đậm / sáng hơn cùng hệ màu để đọc rõ — tránh lỗi chữ trắng trên nền sáng khiến tiêu đề như bị mất khi mở file hoặc import lên Canva.")
+                                        : ("Màu chữ tiêu đề của mẫu «" + tplNow.name + "» (#" + tplNow.primary + " / #" + tplNow.accent + ") tương phản tốt với nền mọi slide — không slide nào phải chỉnh màu chữ.")
         });
         /* bố trí text thông minh: tiêu đề đã nhận diện + từ khóa in đậm
            bằng màu nhấn của theme; thân bài quá dài đã rút ngắn giữ ý */
@@ -5102,13 +5205,24 @@
            nhất IN ĐẬM bằng màu nhấn (accent) của theme mẫu đã chọn,
            phần chữ còn lại giữ thường bằng màu chữ tiêu đề của theme
            (trắng trên bìa / kết thúc, màu primary ở slide nội dung) —
-           dùng chung titleRunsFor() với bản nháp xem trước. */
-        function titleRunsAuto(s){
-          var base = (s.type === "cover" || s.type === "closing") ? "FFFFFF" : t.primary;
+           dùng chung titleRunsFor() với bản nháp xem trước. Màu runs
+           qua slideTextColors() để LUÔN đọc rõ trên nền slide thật:
+           theme sáng (mẫu .pptx tự quét có accent1 / dk1 sáng, hoặc
+           accent vàng nhạt) không còn sinh chữ trắng trên nền sáng /
+           chữ nhạt trên nền trắng — nguyên nhân tiêu đề "mất" khi mở
+           file và khi import lên Canva. bgOverride = "000000" khi chữ
+           nằm trên dải phủ đen của bìa ảnh toàn trang. */
+        function titleRunsAuto(s, bgOverride){
+          var tc = slideTextColors(s, t, bgOverride);
           var runs = titleRunsFor(s);
           if(!runs.length) runs = [{ t: s.title || "", b: false }];
-          return runs.map(function(r){ return { text: r.t, options: { bold: !!r.b, color: r.b ? t.accent : base } }; });
+          return runs.map(function(r){ return { text: r.t, options: { bold: !!r.b, color: r.b ? tc.accent : tc.base } }; });
         }
+        /* MỌI addText bên dưới BẮT BUỘC có h + valign:"top": PptxGenJS
+           ghi khung chữ cao 0 (cy="0") khi thiếu h — PowerPoint tự co
+           giãn nên vẫn thấy chữ, nhưng Canva import BỎ LUÔN khung cao 0
+           (đã kiểm chứng bằng deck test thật: thiếu h → mất hết tiêu đề
+           trên Canva; thêm h → hiện đủ). Đừng bỏ h ở bất kỳ addText nào. */
         state.slides.forEach(function(s, sIdx){
           var slide = pptx.addSlide();
           var sImgs = slideImageIds(s).map(function(id){ return imgById(id); }).filter(Boolean);
@@ -5116,40 +5230,41 @@
              bản nháp: bìa lớn nhất (40pt), phần chính 30pt, phần phụ
              22pt; cùng mức cùng cỡ, chỉ thu nhỏ khi không vừa khung. */
           var tFs = slideTitlePt(s, sImgs.length).pt;
+          var inkBase = slideTextColors(s, t).base; /* màu chữ bìa / kết thúc / tiêu đề nội dung ĐÃ chỉnh tương phản với nền slide — xem slideTextColors() */
           if(s.type === "cover"){
             slide.background = { color: t.coverBg };
             var im = sImgs[0] || null;
             if(sImgs.length > 1){
               /* nhiều ảnh riêng của trang bìa → lưới ảnh ở vùng ảnh, không dùng lại ảnh của slide khác */
-              if(lk === "split"){ addImgCells(slide, sImgs, 0, 0, 5.93, 7.5, areaVariant(sImgs.length, false, 0)); slide.addText("イベントレポート", { x: 6.6, y: 2.0, w: 6.0, fontSize: 13, color: "FFFFFF", bold: true, charSpacing: 4 }); slide.addText(titleRunsAuto(s), { x: 6.6, y: 2.45, w: 6.0, fontSize: tFs, color: "FFFFFF", bold: true, lineSpacingMultiple: 1.25 }); slide.addText(s.body || "", { x: 6.6, y: 4.6, w: 6.0, fontSize: 14, color: "FFFFFF", lineSpacingMultiple: 1.5 }); }
-              else if(lk === "top"){ addImgCells(slide, sImgs, 0, 0, 13.33, 4.1, areaVariant(sImgs.length, true, 0)); slide.addText("イベントレポート", { x: 0.7, y: 4.4, w: 11.9, fontSize: 12, color: "FFFFFF", bold: true, charSpacing: 4 }); slide.addText(titleRunsAuto(s), { x: 0.7, y: 4.75, w: 11.9, fontSize: tFs, color: "FFFFFF", bold: true, lineSpacingMultiple: 1.2 }); slide.addText(s.body || "", { x: 0.7, y: 6.15, w: 11.9, fontSize: 13, color: "FFFFFF", lineSpacingMultiple: 1.4 }); }
-              else if(lk === "full"){ addImgCells(slide, sImgs, 0, 0, 13.33, 4.55, areaVariant(sImgs.length, true, 0)); slide.addShape("rect", { x: 0, y: 4.55, w: 13.33, h: 2.95, fill: { color: "000000", transparency: 38 } }); slide.addText("イベントレポート", { x: 0.7, y: 4.85, w: 11.9, fontSize: 13, color: "FFFFFF", bold: true, charSpacing: 4 }); slide.addText(titleRunsAuto(s), { x: 0.7, y: 5.2, w: 11.9, fontSize: tFs, color: "FFFFFF", bold: true, lineSpacingMultiple: 1.25 }); slide.addText(s.body || "", { x: 0.7, y: 6.35, w: 11.9, fontSize: 13, color: "FFFFFF", lineSpacingMultiple: 1.4 }); }
-              else { addImgCells(slide, sImgs, 7.4, 0, 5.93, 7.5, areaVariant(sImgs.length, false, 0)); slide.addText("イベントレポート", { x: 0.7, y: 2.0, w: 6.2, fontSize: 13, color: "FFFFFF", bold: true, charSpacing: 4 }); slide.addText(titleRunsAuto(s), { x: 0.7, y: 2.45, w: 6.2, fontSize: tFs, color: "FFFFFF", bold: true, lineSpacingMultiple: 1.25 }); slide.addText(s.body || "", { x: 0.7, y: 4.6, w: 6.2, fontSize: 14, color: "FFFFFF", lineSpacingMultiple: 1.5 }); }
+              if(lk === "split"){ addImgCells(slide, sImgs, 0, 0, 5.93, 7.5, areaVariant(sImgs.length, false, 0)); slide.addText("イベントレポート", { x: 6.6, y: 2.0, w: 6.0, fontSize: 13, color: inkBase, bold: true, charSpacing: 4, h: 0.5, valign: "top" }); slide.addText(titleRunsAuto(s), { x: 6.6, y: 2.45, w: 6.0, fontSize: tFs, color: inkBase, bold: true, lineSpacingMultiple: 1.25, h: 1.8, valign: "top" }); slide.addText(s.body || "", { x: 6.6, y: 4.6, w: 6.0, fontSize: 14, color: inkBase, lineSpacingMultiple: 1.5, h: 0.8, valign: "top" }); }
+              else if(lk === "top"){ addImgCells(slide, sImgs, 0, 0, 13.33, 4.1, areaVariant(sImgs.length, true, 0)); slide.addText("イベントレポート", { x: 0.7, y: 4.4, w: 11.9, fontSize: 12, color: inkBase, bold: true, charSpacing: 4, h: 0.5, valign: "top" }); slide.addText(titleRunsAuto(s), { x: 0.7, y: 4.75, w: 11.9, fontSize: tFs, color: inkBase, bold: true, lineSpacingMultiple: 1.2, h: 1.8, valign: "top" }); slide.addText(s.body || "", { x: 0.7, y: 6.15, w: 11.9, fontSize: 13, color: inkBase, lineSpacingMultiple: 1.4, h: 0.8, valign: "top" }); }
+              else if(lk === "full"){ addImgCells(slide, sImgs, 0, 0, 13.33, 4.55, areaVariant(sImgs.length, true, 0)); slide.addShape("rect", { x: 0, y: 4.55, w: 13.33, h: 2.95, fill: { color: "000000", transparency: 38 } }); slide.addText("イベントレポート", { x: 0.7, y: 4.85, w: 11.9, fontSize: 13, color: "FFFFFF", bold: true, charSpacing: 4, h: 0.5, valign: "top" }); slide.addText(titleRunsAuto(s, "000000"), { x: 0.7, y: 5.2, w: 11.9, fontSize: tFs, color: "FFFFFF", bold: true, lineSpacingMultiple: 1.25, h: 1.8, valign: "top" }); slide.addText(s.body || "", { x: 0.7, y: 6.35, w: 11.9, fontSize: 13, color: "FFFFFF", lineSpacingMultiple: 1.4, h: 0.8, valign: "top" }); }
+              else { addImgCells(slide, sImgs, 7.4, 0, 5.93, 7.5, areaVariant(sImgs.length, false, 0)); slide.addText("イベントレポート", { x: 0.7, y: 2.0, w: 6.2, fontSize: 13, color: inkBase, bold: true, charSpacing: 4, h: 0.5, valign: "top" }); slide.addText(titleRunsAuto(s), { x: 0.7, y: 2.45, w: 6.2, fontSize: tFs, color: inkBase, bold: true, lineSpacingMultiple: 1.25, h: 1.8, valign: "top" }); slide.addText(s.body || "", { x: 0.7, y: 4.6, w: 6.2, fontSize: 14, color: inkBase, lineSpacingMultiple: 1.5, h: 0.8, valign: "top" }); }
             } else if(im && lk === "full"){
               slide.addImage({ data: im.dataUrl, x: 0, y: 0, w: 13.33, h: 7.5, sizing: { type: "cover", w: 13.33, h: 7.5 } });
               slide.addShape("rect", { x: 0, y: 4.55, w: 13.33, h: 2.95, fill: { color: "000000", transparency: 38 } });
-              slide.addText("イベントレポート", { x: 0.7, y: 4.85, w: 11.9, fontSize: 13, color: "FFFFFF", bold: true, charSpacing: 4 });
-              slide.addText(titleRunsAuto(s), { x: 0.7, y: 5.2, w: 11.9, fontSize: tFs, color: "FFFFFF", bold: true, lineSpacingMultiple: 1.25 });
-              slide.addText(s.body || "", { x: 0.7, y: 6.35, w: 11.9, fontSize: 13, color: "FFFFFF", lineSpacingMultiple: 1.4 });
+              slide.addText("イベントレポート", { x: 0.7, y: 4.85, w: 11.9, fontSize: 13, color: "FFFFFF", bold: true, charSpacing: 4, h: 0.5, valign: "top" });
+              slide.addText(titleRunsAuto(s, "000000"), { x: 0.7, y: 5.2, w: 11.9, fontSize: tFs, color: "FFFFFF", bold: true, lineSpacingMultiple: 1.25, h: 1.8, valign: "top" });
+              slide.addText(s.body || "", { x: 0.7, y: 6.35, w: 11.9, fontSize: 13, color: "FFFFFF", lineSpacingMultiple: 1.4, h: 0.8, valign: "top" });
             } else if(im && lk === "split"){
               slide.addImage({ data: im.dataUrl, x: 0, y: 0, w: 5.93, h: 7.5, sizing: { type: "cover", w: 5.93, h: 7.5 } });
-              slide.addText("イベントレポート", { x: 6.6, y: 2.0, w: 6.0, fontSize: 13, color: "FFFFFF", bold: true, charSpacing: 4 });
-              slide.addText(titleRunsAuto(s), { x: 6.6, y: 2.45, w: 6.0, fontSize: tFs, color: "FFFFFF", bold: true, lineSpacingMultiple: 1.25 });
-              slide.addText(s.body || "", { x: 6.6, y: 4.6, w: 6.0, fontSize: 14, color: "FFFFFF", lineSpacingMultiple: 1.5 });
+              slide.addText("イベントレポート", { x: 6.6, y: 2.0, w: 6.0, fontSize: 13, color: inkBase, bold: true, charSpacing: 4, h: 0.5, valign: "top" });
+              slide.addText(titleRunsAuto(s), { x: 6.6, y: 2.45, w: 6.0, fontSize: tFs, color: inkBase, bold: true, lineSpacingMultiple: 1.25, h: 1.8, valign: "top" });
+              slide.addText(s.body || "", { x: 6.6, y: 4.6, w: 6.0, fontSize: 14, color: inkBase, lineSpacingMultiple: 1.5, h: 0.8, valign: "top" });
             } else if(im && lk === "top"){
               slide.addImage({ data: im.dataUrl, x: 0, y: 0, w: 13.33, h: 4.1, sizing: { type: "cover", w: 13.33, h: 4.1 } });
-              slide.addText("イベントレポート", { x: 0.7, y: 4.4, w: 11.9, fontSize: 12, color: "FFFFFF", bold: true, charSpacing: 4 });
-              slide.addText(titleRunsAuto(s), { x: 0.7, y: 4.75, w: 11.9, fontSize: tFs, color: "FFFFFF", bold: true, lineSpacingMultiple: 1.2 });
-              slide.addText(s.body || "", { x: 0.7, y: 6.15, w: 11.9, fontSize: 13, color: "FFFFFF", lineSpacingMultiple: 1.4 });
+              slide.addText("イベントレポート", { x: 0.7, y: 4.4, w: 11.9, fontSize: 12, color: inkBase, bold: true, charSpacing: 4, h: 0.5, valign: "top" });
+              slide.addText(titleRunsAuto(s), { x: 0.7, y: 4.75, w: 11.9, fontSize: tFs, color: inkBase, bold: true, lineSpacingMultiple: 1.2, h: 1.8, valign: "top" });
+              slide.addText(s.body || "", { x: 0.7, y: 6.15, w: 11.9, fontSize: 13, color: inkBase, lineSpacingMultiple: 1.4, h: 0.8, valign: "top" });
             } else if(im){
               slide.addImage({ data: im.dataUrl, x: 7.4, y: 0, w: 5.93, h: 7.5, sizing: { type: "cover", w: 5.93, h: 7.5 } });
-              slide.addText("イベントレポート", { x: 0.7, y: 2.0, w: 6.2, fontSize: 13, color: "FFFFFF", bold: true, charSpacing: 4 });
-              slide.addText(titleRunsAuto(s), { x: 0.7, y: 2.45, w: 6.2, fontSize: tFs, color: "FFFFFF", bold: true, lineSpacingMultiple: 1.25 });
-              slide.addText(s.body || "", { x: 0.7, y: 4.6, w: 6.2, fontSize: 14, color: "FFFFFF", lineSpacingMultiple: 1.5 });
+              slide.addText("イベントレポート", { x: 0.7, y: 2.0, w: 6.2, fontSize: 13, color: inkBase, bold: true, charSpacing: 4, h: 0.5, valign: "top" });
+              slide.addText(titleRunsAuto(s), { x: 0.7, y: 2.45, w: 6.2, fontSize: tFs, color: inkBase, bold: true, lineSpacingMultiple: 1.25, h: 1.8, valign: "top" });
+              slide.addText(s.body || "", { x: 0.7, y: 4.6, w: 6.2, fontSize: 14, color: inkBase, lineSpacingMultiple: 1.5, h: 0.8, valign: "top" });
             } else {
-              slide.addText("イベントレポート", { x: 0.9, y: 2.2, w: 11.5, fontSize: 13, color: "FFFFFF", bold: true, charSpacing: 4, align: "center" });
-              slide.addText(titleRunsAuto(s), { x: 0.9, y: 2.7, w: 11.5, fontSize: tFs, color: "FFFFFF", bold: true, align: "center", lineSpacingMultiple: 1.25 });
-              slide.addText(s.body || "", { x: 0.9, y: 4.7, w: 11.5, fontSize: 15, color: "FFFFFF", align: "center", lineSpacingMultiple: 1.5 });
+              slide.addText("イベントレポート", { x: 0.9, y: 2.2, w: 11.5, fontSize: 13, color: inkBase, bold: true, charSpacing: 4, align: "center", h: 0.5, valign: "top" });
+              slide.addText(titleRunsAuto(s), { x: 0.9, y: 2.7, w: 11.5, fontSize: tFs, color: inkBase, bold: true, align: "center", lineSpacingMultiple: 1.25, h: 1.8, valign: "top" });
+              slide.addText(s.body || "", { x: 0.9, y: 4.7, w: 11.5, fontSize: 15, color: inkBase, align: "center", lineSpacingMultiple: 1.5, h: 0.8, valign: "top" });
             }
           } else if(s.type === "photo"){
             slide.background = { color: "0C1116" };
@@ -5158,21 +5273,21 @@
                như bản nháp, bất kể cách sắp xếp ảnh trong khung */
             addImgCells(slide, sImgs, 0, 0, 13.33, 6.35, pVar);
             slide.addShape("rect", { x: 0, y: 6.35, w: 13.33, h: 1.15, fill: { color: "0C1116" } });
-            slide.addText(s.body || "", { x: 0.6, y: 6.55, w: 12.1, fontSize: 15, color: "FFFFFF" });
+            slide.addText(s.body || "", { x: 0.6, y: 6.55, w: 12.1, fontSize: 15, color: "FFFFFF", h: 0.6, valign: "top" });
           } else if(s.type === "closing"){
             slide.background = { color: t.coverBg };
             var cim = sImgs[0] || null;
             if(sImgs.length > 1){
-              slide.addText(titleRunsAuto(s), { x: 0.9, y: 0.5, w: 11.5, fontSize: tFs, color: "FFFFFF", bold: true, align: "center" });
-              slide.addText(s.body || "", { x: 0.9, y: 1.5, w: 11.5, fontSize: 15, color: "FFFFFF", align: "center", lineSpacingMultiple: 1.6 });
+              slide.addText(titleRunsAuto(s), { x: 0.9, y: 0.5, w: 11.5, fontSize: tFs, color: inkBase, bold: true, align: "center", h: 1.0, valign: "top" });
+              slide.addText(s.body || "", { x: 0.9, y: 1.5, w: 11.5, fontSize: 15, color: inkBase, align: "center", lineSpacingMultiple: 1.6, h: 0.8, valign: "top" });
               addImgCells(slide, sImgs, 0.7, 2.9, 11.93, 4.0, areaVariant(sImgs.length, true, 3));
             } else {
               if(cim){
                 slide.addImage({ data: cim.dataUrl, x: 0, y: 0, w: 13.33, h: 7.5, sizing: { type: "cover", w: 13.33, h: 7.5 } });
                 slide.addShape("rect", { x: 0, y: 0, w: 13.33, h: 7.5, fill: { color: t.coverBg, transparency: 30 } });
               }
-              slide.addText(titleRunsAuto(s), { x: 0.9, y: 2.7, w: 11.5, fontSize: tFs, color: "FFFFFF", bold: true, align: "center" });
-              slide.addText(s.body || "", { x: 0.9, y: 3.9, w: 11.5, fontSize: 15, color: "FFFFFF", align: "center", lineSpacingMultiple: 1.6 });
+              slide.addText(titleRunsAuto(s), { x: 0.9, y: 2.7, w: 11.5, fontSize: tFs, color: inkBase, bold: true, align: "center", h: 1.0, valign: "top" });
+              slide.addText(s.body || "", { x: 0.9, y: 3.9, w: 11.5, fontSize: 15, color: inkBase, align: "center", lineSpacingMultiple: 1.6, h: 0.8, valign: "top" });
             }
           } else {
             slide.background = { color: "FFFFFF" };
@@ -5187,26 +5302,26 @@
             if(sImgs.length && cSide === "left"){
               addImgCells(slide, sImgs, 0.7, 0.65, 4.1, 6.2, cVar);
               slide.addShape("rect", { x: 5.2, y: 0.65, w: 0.9, h: 0.09, fill: { color: t.primary } });
-              slide.addText(titleRunsAuto(s), { x: 5.2, y: 0.9, w: 7.4, fontSize: tFs, color: t.primary, bold: true });
+              slide.addText(titleRunsAuto(s), { x: 5.2, y: 0.9, w: 7.4, fontSize: tFs, color: inkBase, bold: true, h: 1.3, valign: "top" });
               if(lines.length) slide.addText(lines, { x: 5.2, y: 1.9, w: 7.4, h: 5.0, fontSize: 17, color: "333F4D", valign: "top" });
             } else if(sImgs.length && cSide === "top"){
               addImgCells(slide, sImgs, 0.7, 0.5, 11.93, 3.0, cVar);
               slide.addShape("rect", { x: 0.7, y: 3.75, w: 0.9, h: 0.09, fill: { color: t.primary } });
-              slide.addText(titleRunsAuto(s), { x: 0.7, y: 4.0, w: 11.9, fontSize: tFs, color: t.primary, bold: true });
+              slide.addText(titleRunsAuto(s), { x: 0.7, y: 4.0, w: 11.9, fontSize: tFs, color: inkBase, bold: true, h: 1.3, valign: "top" });
               if(lines.length) slide.addText(lines, { x: 0.7, y: 4.85, w: 11.9, h: 2.3, fontSize: 16, color: "333F4D", valign: "top" });
             } else if(sImgs.length && cSide === "bottom"){
               slide.addShape("rect", { x: 0.7, y: 0.65, w: 0.9, h: 0.09, fill: { color: t.primary } });
-              slide.addText(titleRunsAuto(s), { x: 0.7, y: 0.9, w: 11.9, fontSize: tFs, color: t.primary, bold: true });
+              slide.addText(titleRunsAuto(s), { x: 0.7, y: 0.9, w: 11.9, fontSize: tFs, color: inkBase, bold: true, h: 1.3, valign: "top" });
               if(lines.length) slide.addText(lines, { x: 0.7, y: 1.85, w: 11.9, h: 2.2, fontSize: 16, color: "333F4D", valign: "top" });
               addImgCells(slide, sImgs, 0.7, 4.35, 11.93, 2.5, cVar);
             } else if(sImgs.length){
               slide.addShape("rect", { x: 0.7, y: 0.65, w: 0.9, h: 0.09, fill: { color: t.primary } });
-              slide.addText(titleRunsAuto(s), { x: 0.7, y: 0.9, w: 7.4, fontSize: tFs, color: t.primary, bold: true });
+              slide.addText(titleRunsAuto(s), { x: 0.7, y: 0.9, w: 7.4, fontSize: tFs, color: inkBase, bold: true, h: 1.3, valign: "top" });
               if(lines.length) slide.addText(lines, { x: 0.7, y: 1.9, w: 7.4, h: 5.0, fontSize: 17, color: "333F4D", valign: "top" });
               addImgCells(slide, sImgs, 8.5, 0.65, 4.13, 6.2, cVar);
             } else {
               slide.addShape("rect", { x: 0.7, y: 0.65, w: 0.9, h: 0.09, fill: { color: t.primary } });
-              slide.addText(titleRunsAuto(s), { x: 0.7, y: 0.9, w: 11.9, fontSize: tFs, color: t.primary, bold: true });
+              slide.addText(titleRunsAuto(s), { x: 0.7, y: 0.9, w: 11.9, fontSize: tFs, color: inkBase, bold: true, h: 1.3, valign: "top" });
               if(lines.length) slide.addText(lines, { x: 0.7, y: 1.9, w: 11.9, h: 5.0, fontSize: 17, color: "333F4D", valign: "top" });
             }
           }
